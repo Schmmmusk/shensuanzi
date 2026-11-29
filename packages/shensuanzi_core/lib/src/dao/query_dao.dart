@@ -244,12 +244,14 @@ class QueryDao {
   /// **在途数量**：送货单里 `status = in_transit` 的未签收数量
   /// （`docs/rules.md` RULE-003 的在途视图）。
   Map<String, int> inTransitByProduct() => _keyedSum(
-    'SELECT dl.product_id AS k, COALESCE(SUM(dl.quantity), 0) AS v '
-    'FROM ${Schema.documentLines} dl '
-    'JOIN ${Schema.documents} d ON d.id = dl.document_id '
-    "WHERE d.doc_type = '${DocType.delivery.wire}' "
-    "  AND d.status = '${DocStatus.inTransit.wire}' "
-    'GROUP BY dl.product_id',
+    'SELECT k, SUM(q) AS v FROM ('
+    'SELECT l.product_id AS k, l.quantity AS q FROM documents d '
+    'JOIN document_lines l ON l.document_id = d.id '
+    "WHERE d.doc_type = 'delivery' AND d.status = 'in_transit' "
+    'UNION ALL SELECT l.product_id, -l.quantity FROM documents d '
+    "JOIN documents r ON r.ref_doc_id = d.id AND r.doc_type = 'sale_return' "
+    'JOIN document_lines l ON l.document_id = r.id '
+    "WHERE d.doc_type = 'delivery' AND d.status = 'in_transit') GROUP BY k",
   );
 
   /// **在店可售** = 账面库存 − 在途数量。

@@ -84,6 +84,7 @@ class HostHttpServer {
     required Db db,
     required HostIdentity identity,
     PortRange ports = PortRange.defaults,
+
     /// **优先试这个端口**（换地址重绑时传旧端口）。
     ///
     /// 为什么要有它：下面的循环是**升序**取第一个能绑的端口。若不指定偏好，
@@ -392,6 +393,8 @@ class _HostRoutes {
               // 客户端传「现在 − 窗口天数」，拿了之后按 updated_at 再取一遍
               // 动过的主单（签收 / 拒收 / 收款的状态变化）。缺省不传 = 旧行为。
               docUpdatedSince: int.tryParse(q['doc_updated_since'] ?? ''),
+              docUpdates: q[SyncCursorKeys.docUpdates],
+              updatedThrough: clock(),
             )
             .toJson(),
       );

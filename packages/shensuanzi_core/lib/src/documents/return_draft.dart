@@ -122,7 +122,15 @@ class ReturnLineDraft {
     if (unit == null || unit == baseUnit) return entry;
     final int? originalEntry = originalEntryQuantity;
     if (originalEntry != null && originalEntry > 0 && originalQuantity > 0) {
-      return Money.divideRoundHalfUp(entry * originalQuantity, originalEntry);
+      try {
+        return Money.multiplyDivideRoundHalfUp(
+          entry,
+          originalQuantity,
+          originalEntry,
+        );
+      } on RangeError {
+        return null;
+      }
     }
     return toBaseQuantity(
       entryQuantity: entry,
@@ -139,13 +147,21 @@ class ReturnLineDraft {
   /// 数量非法 / 原单量为 0 ⇒ `null`（校验会拦）。
   int? get defaultAmountCents {
     final int? base = quantityValue;
-    if (base == null || originalQuantity <= 0) return null;
-    final int cumulative = priorReturnedQuantity + base;
-    final int cumulativeAmount = Money.divideRoundHalfUp(
-      originalAmountCents * cumulative,
-      originalQuantity,
-    );
-    return cumulativeAmount - priorReturnedAmountCents;
+    if (base == null ||
+        originalQuantity <= 0 ||
+        base > 0x7fffffffffffffff - priorReturnedQuantity) {
+      return null;
+    }
+    try {
+      final share = Money.multiplyDivideRoundHalfUp(
+        originalAmountCents,
+        priorReturnedQuantity + base,
+        originalQuantity,
+      );
+      return share - priorReturnedAmountCents;
+    } on RangeError {
+      return null;
+    }
   }
 
   /// 用户填写的金额取值（分）；非法 / 负 ⇒ `null`（validate 先拦）
@@ -336,7 +352,7 @@ class ReturnDraft {
       errors[ReturnField.lines] = '至少要有一行退货商品';
       return errors;
     }
-    if (totalCents <= 0) {
+    if (totalCents <= 0 && lines.any((line) => line.remainingAmountCents > 0)) {
       errors[ReturnField.lines] = '退货金额合计要大于 0';
     }
     return errors;

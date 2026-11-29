@@ -163,6 +163,7 @@ class SyncQueueEntry {
 
   /// 转成推送操作（`sync_protocol.md` §8.1）
   SyncOperation toOperation() => SyncOperation(
+    operationId: id,
     entity: entity,
     entityId: entityId,
     operation: operation,

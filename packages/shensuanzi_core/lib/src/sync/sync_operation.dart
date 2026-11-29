@@ -53,6 +53,7 @@ class SyncOperation {
     required this.entity,
     required this.entityId,
     required this.operation,
+    this.operationId,
     this.baseVersion,
     this.payload = const <String, Object?>{},
   });
@@ -61,6 +62,7 @@ class SyncOperation {
     final Object? payload = json['payload'];
     return SyncOperation(
       entity: json['entity']! as String,
+      operationId: json['operation_id'] as String?,
       entityId: json['entity_id']! as String,
       operation: SyncOpType.fromWire(json['operation']! as String),
       baseVersion: json['base_version'] as int?,
@@ -76,6 +78,7 @@ class SyncOperation {
   /// 目标实体 id —— **幂等键**（`sync_protocol.md` §二）
   final String entityId;
 
+  final String? operationId;
   final SyncOpType operation;
 
   /// 乐观锁基准版本，仅 `updateMasterData` 用
@@ -87,6 +90,7 @@ class SyncOperation {
     'entity': entity,
     'entity_id': entityId,
     'operation': operation.wire,
+    if (operationId != null) 'operation_id': operationId,
     if (baseVersion != null) 'base_version': baseVersion,
     'payload': payload,
   };
@@ -172,6 +176,7 @@ class SyncPushResponse {
     final Object? serverState = map['server_state'];
     return SyncResponse(
       entityId: map['entity_id']! as String,
+      operationId: map['operation_id'] as String?,
       status: SyncStatus.fromWire(map['status']! as String),
       reason: map['reason'] as String?,
       // ⚠️ **不认识的码 ⇒ null，不抛**（前向兼容：主机可能比客户端新。
@@ -206,6 +211,7 @@ class SyncResponse {
   const SyncResponse({
     required this.entityId,
     required this.status,
+    this.operationId,
     this.reason,
     this.reasonCode,
     this.serverState,
@@ -239,6 +245,16 @@ class SyncResponse {
 
   final String entityId;
   final SyncStatus status;
+  final String? operationId;
+
+  SyncResponse forOperation(String? id) => SyncResponse(
+    entityId: entityId,
+    operationId: id,
+    status: status,
+    reason: reason,
+    reasonCode: reasonCode,
+    serverState: serverState,
+  );
 
   /// 仅 `rejected` 时非空
   final String? reason;
@@ -257,6 +273,7 @@ class SyncResponse {
   Map<String, Object?> toJson() => <String, Object?>{
     'entity_id': entityId,
     'status': status.wire,
+    if (operationId != null) 'operation_id': operationId,
     if (reason != null) 'reason': reason,
     if (reasonCode != null) 'reason_code': reasonCode!.wire,
     if (serverState != null) 'server_state': serverState,

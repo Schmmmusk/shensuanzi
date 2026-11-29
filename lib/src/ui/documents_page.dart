@@ -979,7 +979,7 @@ class _DocumentRow extends StatelessWidget {
     // 赊账未结清 → 一眼看出「这张还欠钱」（比状态词直接）。
     // 收付款单自身不显示（它**就是**那笔钱）。
     // §审查 BUG-04：真实未收 = 金额 − 已核销 − 退货冲减
-    final int unsettled = doc.totalAmount - doc.paidAmount - returnedCents;
+    final int unsettled = entry.outstandingCents;
     // §审查 BUG-05：已作废（拒收）不显示「未收」—— 不对着废单收款
     // §审查 OBS-07：**退货单是冲减方**，没有「未收」这个概念
     //（它天生"没收到钱"：退货就是把欠款冲掉，不是又欠了一笔）

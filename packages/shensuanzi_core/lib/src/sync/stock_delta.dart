@@ -76,33 +76,48 @@ class StockDelta {
   /// ```
   /// 显示库存 = 权威镜像 + delta   ← 用 [stockViewOf] 一次算好
   /// ```
+  Iterable<(SyncQueueEntry, String, int)> _remainingDeltas() sync* {
+    final mirrored = <(String, String), int>{
+      for (final row in _queries.db.raw.select(
+        "SELECT q.id, l.product_id, SUM(l.quantity) AS quantity FROM sync_queue q "
+        "JOIN stock_ledger l ON l.document_id = q.entity_id "
+        "WHERE q.operation = 'createDocument' AND q.discarded = 0 GROUP BY q.id,l.product_id",
+      ))
+        (row['id'] as String, row['product_id'] as String):
+            row['quantity'] as int,
+    };
+    for (final entry in _queue.all()) {
+      if (entry.discarded) continue;
+      for (final change in deltaOf(entry).entries) {
+        final delta = change.value;
+        final confirmed = (mirrored[(entry.id, change.key)] ?? 0).clamp(
+          delta < 0 ? delta : 0,
+          delta > 0 ? delta : 0,
+        );
+        if (confirmed != delta) yield (entry, change.key, delta - confirmed);
+      }
+    }
+  }
+
   Map<String, int> unsyncedDelta() {
-    final Map<String, int> total = <String, int>{};
-    for (final SyncQueueEntry entry in _queue.all()) {
-      deltaOf(entry).forEach((String productId, int value) {
-        total[productId] = (total[productId] ?? 0) + value;
-      });
+    final total = <String, int>{};
+    for (final (_, product, quantity) in _remainingDeltas()) {
+      total[product] = (total[product] ?? 0) + quantity;
     }
     return total;
   }
 
-  /// 给 UI 用：`权威库存 + 未同步影响`，并给出拆解。
-  ///
-  /// 「权威镜像 10、未同步 −3」这样的拆解要能点开看到是哪几张单 ——
-  /// 所以返回结构里带 [StockView.contributors]。
   StockView stockViewOf(String productId) {
-    final int authoritative = _queries.stockByProduct()[productId] ?? 0;
-    final List<SyncQueueEntry> contributors = <SyncQueueEntry>[
-      for (final SyncQueueEntry entry in _queue.all())
-        if (deltaOf(entry).containsKey(productId)) entry,
-    ];
-    final int delta = contributors.fold<int>(
-      0,
-      (int sum, SyncQueueEntry entry) => sum + (deltaOf(entry)[productId] ?? 0),
-    );
+    final contributors = <SyncQueueEntry>[];
+    int delta = 0;
+    for (final (entry, product, quantity) in _remainingDeltas()) {
+      if (product != productId) continue;
+      contributors.add(entry);
+      delta += quantity;
+    }
     return StockView(
       productId: productId,
-      authoritative: authoritative,
+      authoritative: _queries.stockByProduct()[productId] ?? 0,
       unsynced: delta,
       contributors: contributors,
     );

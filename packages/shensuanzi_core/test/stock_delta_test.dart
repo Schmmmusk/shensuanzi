@@ -67,6 +67,29 @@ void main() {
 
   tearDown(() => db.close());
 
+  test('分两页拉回销售库存，只叠加此单尚未入镜像的数量', () {
+    enqueueSale('sale', 'p-1', 5);
+    queue.markSent('sale');
+    insertStock(
+      db.raw,
+      'piece1',
+      product: 'p-1',
+      document: 'd-sale',
+      quantity: -2,
+    );
+    expect(delta.unsyncedDelta()['p-1'], -3);
+    expect(delta.stockViewOf('p-1').display, -5);
+    insertStock(
+      db.raw,
+      'piece2',
+      product: 'p-1',
+      document: 'd-sale',
+      quantity: -3,
+    );
+    expect(delta.unsyncedDelta()['p-1'] ?? 0, 0);
+    expect(delta.stockViewOf('p-1').contributors, isEmpty);
+    expect(delta.stockViewOf('p-1').display, -5);
+  });
   test('空镜像 + 空队列 ⇒ authoritative 0 / unsynced 0 / 已同步', () {
     final StockView view = delta.stockViewOf('p-1');
     expect(view.authoritative, 0);

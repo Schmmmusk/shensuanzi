@@ -414,6 +414,7 @@ void main() {
 
     expect(outcome.kind, SyncOutcomeKind.error, reason: outcome.message);
     expect(outcome.message, contains('只同步了一部分'));
+    expect(PairingStore(pairingFile).load()!.lastSyncAt, isNull);
   });
 
   test('has_more 缺省（旧主机）⇒ 当作到底，仍报成功', () async {
@@ -847,5 +848,4 @@ void main() {
       );
     });
   });
-
 }

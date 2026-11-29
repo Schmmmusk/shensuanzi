@@ -109,6 +109,7 @@ class RecoveryCandidate {
 
   bool get usable => state == RecoveryState.ok;
 }
+
 /// 只**列目录**、不打开任何库 —— 「清单先行」（2026-11-18 用户裁定甲）。
 ///
 /// | 做法 | 498 MB × 7 份的耗时 |
@@ -157,7 +158,6 @@ List<RecoveryCandidate> listRecoveryCandidates({
   }
   return out;
 }
-
 
 /// 体检：把 [dataDirectory] 与 [backupDirectory] 里所有能当退路的文件列出来。
 ///
@@ -280,6 +280,30 @@ bool _looksNotADatabase(Object error) {
   return raw.toLowerCase().contains('not a database');
 }
 
+// 各历史版本都具备这些账本表和关键列。LIMIT 0 只检查结构，不扫描业务记录。
+String? _ledgerProblem(Database db, int version) {
+  if (version < 1) return '无法识别为神算子账本（缺少受支持的格式版本）';
+  const columns = <String, String>{
+    'products': 'id, code, unit',
+    'parties': 'id, roles',
+    'accounts': 'id, initial_balance',
+    'documents': 'id, doc_type, total_amount, ref_doc_id, occurred_at',
+    'document_lines': 'document_id, product_id, quantity, amount',
+    'stock_ledger': 'document_id, product_id, seq_no, total_cost',
+    'money_ledger': 'document_id, account_id, seq_no, amount',
+    'party_ledger': 'document_id, party_id, seq_no, amount',
+    'settlements': 'receipt_doc_id, target_doc_id, amount',
+  };
+  try {
+    for (final entry in columns.entries) {
+      db.select('SELECT ${entry.value} FROM ${entry.key} LIMIT 0');
+    }
+  } on SqliteException {
+    return '缺少神算子账本需要的数据表或字段，请选择其他备份';
+  }
+  return null;
+}
+
 /// 体检一份候选。
 ///
 /// ⚠️ 任何异常都要**变成结论**，不能冒出去 —— 体检的意义就是「坏文件也要能报出
@@ -379,6 +403,19 @@ RecoveryCandidate _inspect(_CandidateRef ref, int currentSchemaVersion) {
       );
     }
 
+    final String? problem = _ledgerProblem(db, version);
+    if (problem != null) {
+      return RecoveryCandidate(
+        path: ref.path,
+        fileName: ref.fileName,
+        source: ref.source,
+        state: RecoveryState.unreadable,
+        bytes: bytes,
+        time: ref.time,
+        schemaVersion: version,
+        note: problem,
+      );
+    }
     // ③ 内容：让用户能判断「这份里有多少东西」
     int? documentCount;
     DateTime? lastDocumentAt;
@@ -488,7 +525,9 @@ class RecoveryRestoreResult {
 
 /// 「留档 + 重新开一本空的」里**留档**这一步的结果。
 class ArchiveResult {
-  const ArchiveResult.ok(this.archivedPath) : problem = null, residual = const <String>[];
+  const ArchiveResult.ok(this.archivedPath)
+    : problem = null,
+      residual = const <String>[];
 
   const ArchiveResult.failure(this.problem, {this.residual = const <String>[]})
     : archivedPath = null;
@@ -558,30 +597,46 @@ ArchiveResult archiveBrokenDatabase({
   required String databasePath,
   DateTime Function()? now,
 }) {
-  final String archived = '$databasePath.broken-${brokenStamp((now ?? DateTime.now)())}';
+  final String archived = _archiveName(
+    databasePath,
+    brokenStamp((now ?? DateTime.now)()),
+  );
   final bool hadDatabase = File(databasePath).existsSync();
   final List<String> moved = <String>[];
-  if (hadDatabase) {
-    for (final String sidecar in <String>['', '-wal', '-shm']) {
-      final File source = File('$databasePath$sidecar');
-      if (!source.existsSync()) continue;
-      try {
-        source.renameSync('$archived$sidecar');
-        moved.add(sidecar);
-      } on FileSystemException catch (error) {
-        final _Cleanup cleanup = _rollbackArchive(databasePath, archived, moved);
-        return ArchiveResult.failure(
-          restoreFailureText(
-            '原来的数据文件正被别的程序占用，改不了名'
-            '（${error.osError?.message ?? '请关掉占用它的程序'}）',
-            cleanup.residual,
-          ),
-          residual: cleanup.residual,
-        );
-      }
+  for (final String sidecar in _databaseFiles) {
+    final File source = File('$databasePath$sidecar');
+    if (!source.existsSync()) continue;
+    try {
+      source.renameSync('$archived$sidecar');
+      moved.add(sidecar);
+    } on FileSystemException catch (error) {
+      final _Cleanup cleanup = _rollbackArchive(databasePath, archived, moved);
+      return ArchiveResult.failure(
+        restoreFailureText(
+          '原来的数据文件正被别的程序占用，改不了名'
+          '（${error.osError?.message ?? '请关掉占用它的程序'}）',
+          cleanup.residual,
+        ),
+        residual: cleanup.residual,
+      );
     }
   }
   return ArchiveResult.ok(hadDatabase ? archived : null);
+}
+
+const _databaseFiles = ['', '-wal', '-shm', '-journal'];
+
+String _archiveName(String databasePath, String stamp) {
+  final base = '$databasePath.broken-$stamp';
+  String name = base;
+  int suffix = 0;
+  while (_databaseFiles.any(
+    (ext) =>
+        FileSystemEntity.typeSync('$name$ext') != FileSystemEntityType.notFound,
+  )) {
+    name = '$base-${++suffix}';
+  }
+  return name;
 }
 
 /// `.broken-<时间>` 里的时间戳（本地时间、到秒、无分隔符）。
@@ -671,8 +726,12 @@ Future<RecoveryRestoreResult> restoreFromCandidate({
 ///
 /// `checked`：**体检做过就带回来**（合格也带）—— 界面靠它决定这一行还能不能再点。
 /// 只有「文件在体检前就没了」那一种情况没有体检结论。
-({String? candidatePath, String? archivedPath, String? problem,
-  RecoveryCandidate? checked})
+({
+  String? candidatePath,
+  String? archivedPath,
+  String? problem,
+  RecoveryCandidate? checked,
+})
 _restoreSync({
   required String candidatePath,
   required String databasePath,
@@ -700,35 +759,33 @@ _restoreSync({
     );
   }
 
-  final String archived = '$databasePath.broken-$stamp';
+  final String archived = _archiveName(databasePath, stamp);
 
   // ② 现库改名留存。**`-wal` / `-shm` 必须一起挪** —— 库是 WAL 模式，
   //    只挪 `.db` 的话，新库一打开就会被旧库的 WAL 覆盖（比不恢复更糟）。
   final bool hadDatabase = File(databasePath).existsSync();
   final List<String> moved = <String>[];
-  if (hadDatabase) {
-    for (final String sidecar in <String>['', '-wal', '-shm']) {
-      final File sourceFile = File('$databasePath$sidecar');
-      if (!sourceFile.existsSync()) continue;
-      try {
-        sourceFile.renameSync('$archived$sidecar');
-        moved.add(sidecar);
-      } on FileSystemException catch (error) {
-        // 改不动（被占用 / 权限）⇒ 立刻退回，别继续往下走
-        final _Cleanup cleanup = _rollbackArchive(databasePath, archived, moved);
-        return (
-          candidatePath: null,
-          archivedPath: null,
-          problem: restoreFailureText(
-            '原来的数据文件正被别的程序占用，改不了名'
-            '（${error.osError?.message ?? '请关掉占用它的程序'}）',
-            cleanup.residual,
-          ),
-          // 这一份**体检是过的**（问题出在现库改不动名）⇒ 带回 ok 结论，
-          // 界面还它的按钮，用户关掉占用它的程序就能重试（评审 P2）。
-          checked: check,
-        );
-      }
+  for (final String sidecar in _databaseFiles) {
+    final File sourceFile = File('$databasePath$sidecar');
+    if (!sourceFile.existsSync()) continue;
+    try {
+      sourceFile.renameSync('$archived$sidecar');
+      moved.add(sidecar);
+    } on FileSystemException catch (error) {
+      // 改不动（被占用 / 权限）⇒ 立刻退回，别继续往下走
+      final _Cleanup cleanup = _rollbackArchive(databasePath, archived, moved);
+      return (
+        candidatePath: null,
+        archivedPath: null,
+        problem: restoreFailureText(
+          '原来的数据文件正被别的程序占用，改不了名'
+          '（${error.osError?.message ?? '请关掉占用它的程序'}）',
+          cleanup.residual,
+        ),
+        // 这一份**体检是过的**（问题出在现库改不动名）⇒ 带回 ok 结论，
+        // 界面还它的按钮，用户关掉占用它的程序就能重试（评审 P2）。
+        checked: check,
+      );
     }
   }
 
@@ -760,12 +817,12 @@ _restoreSync({
   final String? problem = _verifyRestored(databasePath, currentSchemaVersion);
   if (problem != null) {
     // ⚠️ 顺序不能反：先把刚复制进来的半成品删掉，原库才腾得出名字改名回来。
-    final bool removed = _deleteIfPresent(databasePath);
-    final _Cleanup cleanup = _rollbackArchive(databasePath, archived, moved);
-    final List<String> residual = <String>[
-      if (!removed) databasePath,
-      ...cleanup.residual,
+    final leftover = [
+      for (final ext in _databaseFiles)
+        if (!_deleteIfPresent(databasePath + ext)) databasePath + ext,
     ];
+    final _Cleanup cleanup = _rollbackArchive(databasePath, archived, moved);
+    final List<String> residual = <String>[...leftover, ...cleanup.residual];
     return (
       candidatePath: null,
       archivedPath: null,
@@ -786,7 +843,7 @@ _restoreSync({
 String? _verifyRestored(String databasePath, int currentSchemaVersion) {
   Database? db;
   try {
-    db = _openImmutable(databasePath);
+    db = sqlite3.open(databasePath, mode: OpenMode.readWrite);
     final ResultSet rows = db.select('PRAGMA quick_check');
     final String check = rows.isEmpty
         ? 'unknown'
@@ -797,7 +854,7 @@ String? _verifyRestored(String databasePath, int currentSchemaVersion) {
     if (version > currentSchemaVersion) {
       return '这份是新版本软件做的（v$version），当前软件只认到 v$currentSchemaVersion';
     }
-    return null;
+    return _ledgerProblem(db, version);
   } on SqliteException catch (error) {
     return error.message;
   } finally {

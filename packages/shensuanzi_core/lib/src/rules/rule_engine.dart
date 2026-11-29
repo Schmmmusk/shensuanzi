@@ -1,10 +1,7 @@
-import 'package:sqlite3/sqlite3.dart';
-
 import '../dao/document_dao.dart';
 import '../dao/ledger_dao.dart';
 import '../dao/settlement_dao.dart';
 import '../db/database.dart';
-import '../db/schema.dart';
 import '../documents/outstanding.dart';
 // `isReturnType` 是「哪些单据算退货」的唯一定义，不在这里复制一份
 //（`SettlementService` 也 import 本文件 —— Dart 允许循环 import，
@@ -601,16 +598,8 @@ class RuleEngine {
   }
 
   /// 这张原单**已经退出去多少**（所有退货单被核销的金额之和，走 settlements）。
-  int _refundedAgainst(String originalId) {
-    final List<Map<String, Object?>> rows = db.raw.select(
-      'SELECT COALESCE(SUM(s.amount), 0) AS s FROM settlements s '
-      'JOIN documents r ON r.id = s.target_doc_id '
-      "WHERE r.ref_doc_id = ? AND r.doc_type IN ('sale_return', 'purchase_return')",
-      <Object?>[originalId],
-    );
-    final Object? value = rows.isEmpty ? null : rows.first['s'];
-    return value is int ? value : 0;
-  }
+  int _refundedAgainst(String originalId) =>
+      _docs.returnTotalsOf(originalId).refunded;
 
   /// 分 → 「12.34」形式（规则层文案要能直接给用户看）
   String _yuan(int cents) => (cents / 100).toStringAsFixed(2);
@@ -653,6 +642,29 @@ class RuleEngine {
     // 当成保证 —— 而主机规则层才是权威边界。
     //
     // 放在 `insertIfAbsent` **之前**：拒绝时一个字节都不写，也不占用单号。
+    final originalAmounts = <String, int>{};
+    for (final line in _docs.linesOf(refDocId)) {
+      originalAmounts.update(
+        line.productId,
+        (v) => v + line.amount,
+        ifAbsent: () => line.amount,
+      );
+    }
+    final used = _stock.returnedAmountsByProduct(
+      refDocId: refDocId,
+      returnType: doc.docType,
+    );
+    for (final line in lines) {
+      final limit = originalAmounts[line.productId];
+      final prior = used[line.productId] ?? 0;
+      if (limit != null && (line.amount < 0 || line.amount > limit - prior)) {
+        throw const RuleRejection(
+          '本商品累计退货金额超过原单可退金额，请刷新原单后调整。',
+          code: RejectCode.returnExceedsOriginal,
+        );
+      }
+      used[line.productId] = prior + line.amount;
+    }
     _requireRefundWithinCap(
       doc: doc,
       original: original,
@@ -714,7 +726,7 @@ class RuleEngine {
     // 「退了 A 全部 + B 一半」：旧实现照样收口，在途视图直接少算 B 的货。
     if (original.docType == DocType.delivery &&
         original.status == DocStatus.inTransit &&
-        _isFullRefusal(refDocId)) {
+        _docs.allGoodsReturned(refDocId, DocType.saleReturn)) {
       _docs.updateStatusAndPaid(
         id: refDocId,
         status: DocStatus.cancelled,
@@ -723,49 +735,6 @@ class RuleEngine {
     }
 
     return RuleOutcome(RuleStatus.applied, document: doc);
-  }
-
-  /// 拒收收口的**全量判定**（B-1，2026-10-23 用户裁定）：
-  /// 原单可能有多个商品 ⇒ 逐商品「累计退货量（含本单，行已落库）== 原单量」
-  /// 全部成立才返回 `true`。
-  ///
-  /// - 累计口径走 `document_lines`：本单的行在 [_return] 的前半段已经落库，
-  ///   所以这里 SUM 出来的是**含本单**的累计值；
-  /// - 退回了原单里**没有**的商品 ⇒ 键集合不等 ⇒ 不算全量（那种数据本身有问题，
-  ///   更不能拿来收口）；
-  /// - 原单没有行（空单）⇒ `false`（没东西可拒收）。
-  bool _isFullRefusal(String refDocId) {
-    final Map<String, int> originalQty = <String, int>{};
-    for (final Row row in db.raw.select(
-      'SELECT product_id, quantity FROM ${Schema.documentLines} '
-      'WHERE document_id = ?',
-      <Object?>[refDocId],
-    )) {
-      originalQty['${row['product_id']}'] = row['quantity']! as int;
-    }
-    if (originalQty.isEmpty) return false;
-
-    final Map<String, int> returned = <String, int>{};
-    for (final Row row in db.raw.select(
-      'SELECT dl.product_id AS product_id, SUM(dl.quantity) AS q '
-      'FROM ${Schema.documentLines} dl '
-      'JOIN ${Schema.documents} d ON d.id = dl.document_id '
-      "WHERE d.ref_doc_id = ? AND d.doc_type = ? "
-      'GROUP BY dl.product_id',
-      <Object?>[refDocId, DocType.saleReturn.wire],
-    )) {
-      returned['${row['product_id']}'] = (row['q']! as num).toInt();
-    }
-
-    // ⚠️ 别用 `setA != setB` 比键集合：**Dart 的 Set == 是引用相等**，
-    // 内容相同也是「不等」（2026-10-23 实测踩过，表现为「map 打印一样
-    // 却判定不等」）。用长度 + 逐键包含。
-    if (originalQty.length != returned.length) return false;
-    if (!originalQty.keys.every(returned.containsKey)) return false;
-    for (final MapEntry<String, int> entry in originalQty.entries) {
-      if (returned[entry.key] != entry.value) return false;
-    }
-    return true;
   }
 
   // ------------------------------------------------------------ RULE-004/005
@@ -889,7 +858,16 @@ class RuleEngine {
       final Document? target = _docs.findById(entry.key);
       if (target == null) continue; // 上面已判过，这里只为取号与总额
       final int already = _settlements.settledAmountOf(entry.key);
-      if (already + entry.value > target.totalAmount) {
+      final isOriginal =
+          target.docType == DocType.sale ||
+          target.docType == DocType.purchase ||
+          target.docType == DocType.delivery;
+      final returns = isOriginal
+          ? _docs.returnTotalsOf(target.id)
+          : ReturnAgg.zero;
+      final remaining =
+          target.totalAmount - returns.sum - (already - returns.refunded);
+      if (entry.value > remaining) {
         // **业务拒绝**：用户能改（把这次核销的金额改小）。
         throw RuleRejection(
           '核销金额超过了「${target.docNo}」还没结清的部分'

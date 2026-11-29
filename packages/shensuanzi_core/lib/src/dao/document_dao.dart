@@ -56,6 +56,29 @@ class DocumentDao {
   int returnedAgainst(String refDocId) =>
       returnedAgainstMany(<String>[refDocId])[refDocId]?.sum ?? 0;
 
+  ReturnAgg returnTotalsOf(String id) =>
+      returnedAgainstMany([id])[id] ?? ReturnAgg.zero;
+
+  /// 各商品的实退数量与原单数量均相等，包括金额为零的商品。
+  bool allGoodsReturned(String originalId, DocType returnType) {
+    final rows = _raw.select(
+      '''
+      WITH quantities AS (
+        SELECT product_id, quantity AS original, 0 AS returned
+        FROM document_lines WHERE document_id = ?
+        UNION ALL
+        SELECT l.product_id, 0, l.quantity FROM document_lines l
+        JOIN documents r ON r.id = l.document_id
+        WHERE r.ref_doc_id = ? AND r.doc_type = ?
+      )
+      SELECT SUM(original) AS original, SUM(returned) AS returned
+      FROM quantities GROUP BY product_id
+    ''',
+      [originalId, originalId, returnType.wire],
+    );
+    return rows.isNotEmpty && rows.every((r) => r['original'] == r['returned']);
+  }
+
   /// 批量版：列表页 200 行**一次查完**（不许 N+1）。
   /// 返回只含「有退货的」单据；没退货的不在 map 里（取值用 [ReturnAgg.zero]）。
   ///
@@ -73,25 +96,17 @@ class DocumentDao {
         chunk.length,
         '?',
       ).join(',');
-      final ResultSet rows = _raw.select(
-        '''
-        SELECT ref_doc_id AS ref, COUNT(*) AS n, COALESCE(SUM(total_amount), 0) AS sum
-        FROM ${Schema.documents}
-        WHERE doc_type IN (?, ?) AND ref_doc_id IN ($placeholders)
-        GROUP BY ref_doc_id
-        ''',
-        <Object?>[
-          DocType.saleReturn.wire,
-          DocType.purchaseReturn.wire,
-          ...chunk,
-        ],
+      final rows = _raw.select(
+        _returnTotals('ref_doc_id IN ($placeholders)'),
+        chunk,
       );
       for (final Row row in rows) {
         final String ref = row['ref']! as String;
         final ReturnAgg? prev = out[ref];
         out[ref] = ReturnAgg(
-          count: (prev?.count ?? 0) + (row['n']! as int),
-          sum: (prev?.sum ?? 0) + (row['sum']! as int),
+          count: (prev?.count ?? 0) + (row['rcnt']! as int),
+          sum: (prev?.sum ?? 0) + (row['rsum']! as int),
+          refunded: (prev?.refunded ?? 0) + (row['refund']! as int),
         );
       }
     }
@@ -344,6 +359,7 @@ class DocumentDao {
         }, failures: db.readFailures),
         partyName: row['party_name'] as String?,
         returnedCents: returns.sum,
+        refundedCents: returns.refunded,
         returnedCount: returns.count,
         settlementCount: settlementCountsMany(<String>[id])[id] ?? 0,
       ),
@@ -468,7 +484,7 @@ class DocumentDao {
               "'${DocType.delivery.wire}') "
               "AND d.status <> '${DocStatus.cancelled.wire}' AND "
               // 3a：已收走流水（`s.psum`），与 `outstandingCentsOf` 逐字同形
-              '${outstandingAmountSql(paid: 'COALESCE(s.psum, 0)')} > 0)',
+              '${outstandingAmountSql(paid: 'COALESCE(s.psum, 0)', refunded: 'COALESCE(r.refund, 0)')} > 0)',
             );
           case DocumentStatusView.cancelled:
             parts.add("d.status = '${DocStatus.cancelled.wire}'");
@@ -550,42 +566,26 @@ class DocumentDao {
   static final String _docFrom =
       'FROM ${Schema.documents} d '
       'LEFT JOIN ${Schema.parties} pa ON pa.id = d.party_id '
-      'LEFT JOIN ('
-      'SELECT ref_doc_id AS ref, SUM(total_amount) AS rsum, COUNT(*) AS rcnt '
-      'FROM ${Schema.documents} '
-      'WHERE ref_doc_id IS NOT NULL AND '
-      "doc_type IN ('${DocType.saleReturn.wire}', "
-      "'${DocType.purchaseReturn.wire}') "
-      'GROUP BY ref_doc_id'
-      ') r ON r.ref = d.id '
-      // 3a（2026-10-24，§3.7 P2 #1）：**已收/已付也走流水** ——
-      // `d.paid_amount` 只是缓存（`data_model.md`），真相在 `settlements`。
-      // 从前筛选用它、`unsettledCentsOf` 用流水 ⇒ 缓存一脏，列表与详情互相打脸。
-      'LEFT JOIN ('
-      'SELECT target_doc_id AS tgt, SUM(amount) AS psum '
-      'FROM ${Schema.settlements} '
-      'WHERE target_doc_id IS NOT NULL '
-      'GROUP BY target_doc_id'
-      ') s ON s.tgt = d.id ';
+      '$_returnsJoin$_settledJoin';
 
   /// 列表行的 SELECT 列（两段查询与单段导出**共用**，避免两处漂移）。
   static const String _summaryColumns =
       'SELECT d.*, pa.name AS party_name, '
       'COALESCE(r.rsum, 0) AS returned_sum, '
-      'COALESCE(r.rcnt, 0) AS returned_count, '
+      'COALESCE(r.rcnt, 0) AS returned_count, COALESCE(r.refund, 0) AS refunded_sum, '
       // 3a：已收/已付的**流水口径**（列表行显示与筛选同一来源）
       'COALESCE(s.psum, 0) AS paid_sum ';
 
   /// 退货汇总的派生表（`r`）。两段查询的第一段与第二段共用同一份定义。
+  static String _returnTotals(String predicate) =>
+      'SELECT ref_doc_id AS ref, SUM(total_amount) AS rsum, COUNT(*) AS rcnt, '
+      'SUM(COALESCE((SELECT SUM(s.amount) FROM ${Schema.settlements} s '
+      'WHERE s.target_doc_id = ret.id), 0)) AS refund '
+      'FROM ${Schema.documents} ret WHERE $predicate AND '
+      "doc_type IN ('sale_return','purchase_return') GROUP BY ref_doc_id";
+
   static final String _returnsJoin =
-      'LEFT JOIN ('
-      'SELECT ref_doc_id AS ref, SUM(total_amount) AS rsum, COUNT(*) AS rcnt '
-      'FROM ${Schema.documents} '
-      'WHERE ref_doc_id IS NOT NULL AND '
-      "doc_type IN ('${DocType.saleReturn.wire}', "
-      "'${DocType.purchaseReturn.wire}') "
-      'GROUP BY ref_doc_id'
-      ') r ON r.ref = d.id ';
+      "LEFT JOIN (${_returnTotals('ref_doc_id IS NOT NULL')}) r ON r.ref = d.id ";
 
   /// 已收/已付汇总的派生表（`s`）—— 3a：**流水口径**，不是 `paid_amount` 缓存。
   static final String _settledJoin =
@@ -710,12 +710,7 @@ class DocumentDao {
       '$_summaryColumns'
       'FROM ${Schema.documents} d '
       'LEFT JOIN ${Schema.parties} pa ON pa.id = d.party_id '
-      'LEFT JOIN (SELECT ref_doc_id AS ref, SUM(total_amount) AS rsum, '
-      'COUNT(*) AS rcnt FROM ${Schema.documents} '
-      'WHERE ref_doc_id IN ($marks) AND '
-      "doc_type IN ('${DocType.saleReturn.wire}', "
-      "'${DocType.purchaseReturn.wire}') "
-      'GROUP BY ref_doc_id) r ON r.ref = d.id '
+      "LEFT JOIN (${_returnTotals('ref_doc_id IN ($marks)')}) r ON r.ref = d.id "
       'LEFT JOIN (SELECT target_doc_id AS tgt, SUM(amount) AS psum '
       'FROM ${Schema.settlements} WHERE target_doc_id IN ($marks) '
       'GROUP BY target_doc_id) s ON s.tgt = d.id '
@@ -751,6 +746,7 @@ class DocumentDao {
         }, failures: db.readFailures),
         partyName: row['party_name'] as String?,
         returnedCents: (row['returned_sum'] as int?) ?? 0,
+        refundedCents: (row['refunded_sum'] as int?) ?? 0,
         returnedCount: (row['returned_count'] as int?) ?? 0,
       ),
       table: Schema.documents,
@@ -767,6 +763,7 @@ class DocumentDao {
           document: e.document,
           partyName: e.partyName,
           returnedCents: e.returnedCents,
+          refundedCents: e.refundedCents,
           returnedCount: e.returnedCount,
           settlementCount: settled[e.document.id] ?? 0,
         ),
@@ -862,6 +859,7 @@ class DocumentSummary {
     required this.document,
     required this.partyName,
     this.returnedCents = 0,
+    this.refundedCents = 0,
     this.returnedCount = 0,
     this.settlementCount = 0,
   });
@@ -876,6 +874,23 @@ class DocumentSummary {
   /// 列表由 [_summaries] 一次 JOIN 带出（200 行不做 N+1）；
   /// 详情由 [summaryById] 单独查一次。
   final int returnedCents;
+  final int refundedCents;
+
+  /// 全退或拒收后仍须以现金退还的金额，已核销额来自流水汇总。
+  int get pendingCashRefundCents =>
+      (document.paidAmount -
+              refundedCents -
+              (document.totalAmount - returnedCents))
+          .clamp(0, document.paidAmount);
+
+  int get outstandingCents => outstandingCentsOf(
+    docType: document.docType,
+    status: document.status,
+    totalAmount: document.totalAmount,
+    paidAmount: document.paidAmount,
+    returnedAmount: returnedCents,
+    refundedAmount: refundedCents,
+  );
 
   /// 该单被退过**几次**（#26 批 3：行内「已退 N 次」）。
   ///
@@ -895,13 +910,14 @@ class DocumentSummary {
 /// 为什么单独成类而不是返回 `Map<String, int>`：列表行要同时显示
 /// 「已退 **2** 次 ¥240.00」—— 两个数同源同查，分开取必然漂。
 class ReturnAgg {
-  const ReturnAgg({required this.count, required this.sum});
+  const ReturnAgg({required this.count, required this.sum, this.refunded = 0});
 
   /// 没退过货（map 里查不到时用它，免得处处 `?? 0` 两遍）
   static const ReturnAgg zero = ReturnAgg(count: 0, sum: 0);
 
   final int count;
   final int sum;
+  final int refunded;
 }
 
 /// 列表的**状态视图**筛选（§审查 2026-10-05）。

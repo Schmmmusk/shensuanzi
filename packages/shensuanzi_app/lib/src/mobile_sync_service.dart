@@ -377,6 +377,7 @@ class MobileSyncService {
     }
     _syncing = true;
     try {
+      await _activeAutoPush?.future;
       return await _syncNowInner();
     } catch (error, stack) {
       onError?.call(error, stack, '同步失败');
@@ -385,6 +386,7 @@ class MobileSyncService {
       return SyncOutcome(SyncOutcomeKind.error, syncFailureMessage(error));
     } finally {
       _syncing = false;
+      _drainAutoPush();
     }
   }
 
@@ -486,6 +488,8 @@ class MobileSyncService {
     // 这里已经是所有身份判定与重建的终点、`pull` 的起点，正好。
     meta.writeHostId(pairing.hostId);
 
+    // 记住开始时刻：拉取期间产生的变更仍应落入下次更新窗口。
+    final startedAt = _clock() ?? DateTime.now().millisecondsSinceEpoch;
     // ③ pull + push
     try {
       final SyncPullReport pulled = await client.pull(
@@ -504,11 +508,11 @@ class MobileSyncService {
       //
       // ⚠️ **只补问一次，不做循环**：弱网下循环重试会把界面拖住（用户否决「甲」的
       // 理由之一就是"一直在转圈"）。真推不上去的留给「丙」那个手动重试按钮。
-      if (pushedReport.remaining > 0) {
-        await client.reconcilePending();
-      }
-      final int now = _clock() ?? DateTime.now().millisecondsSinceEpoch;
-      pairingStore.save(pairing.withLastSyncAt(now));
+      final reconciled = pushedReport.remaining > 0
+          ? await client.reconcilePending()
+          : SyncPushReport.empty;
+      final pending = client.queue.counts().pendingCount;
+
       final int entities = pulled.entities.values.fold(
         0,
         (int a, int b) => a + b,
@@ -525,21 +529,31 @@ class MobileSyncService {
           rebuilt: rebuilt,
         );
       }
-      final int pushedCount = pushedReport.sent + pushedReport.conflicts;
+      if (pulled.docWindowTruncated) {
+        return SyncOutcome(
+          SyncOutcomeKind.error,
+          '主机返回的单据更新不完整，请更新主机版本后重新同步。',
+          rebuilt: rebuilt,
+        );
+      }
+      pairingStore.save(pairing.withLastSyncAt(startedAt));
+      final int pushedCount = pushedReport.sent + reconciled.sent;
+      final conflicts = pushedReport.conflicts + reconciled.conflicts;
+      final conflictNote = conflicts == 0 ? '' : '，$conflicts 条修改发生冲突，已采用主机版本';
       // #48 裁定 §一②：撞批数上限仍有待传 ⇒ 文案必须与三触发的自动推送
       // 对得上（回到本页 / 点「立即同步」都会继续），不许报「同步完成」
-      if (pushedReport.remaining > 0) {
+      if (pending > 0) {
         return SyncOutcome.ok(
-          '已传 $pushedCount 条，还有 ${pushedReport.remaining} 条待传。'
-          '回到本页或点「立即同步」会继续。',
+          '已传 $pushedCount 条，还有 $pending 条待传。'
+          '回到本页或点「立即同步」会继续。$conflictNote',
           rebuilt: rebuilt,
         );
       }
       final String pushedNote = pushedCount == 0 ? '' : '、推送 $pushedCount 条';
       return SyncOutcome.ok(
         rebuilt
-            ? '同步完成（镜像已重建）：拉取 $entities 条$pushedNote'
-            : '同步完成：拉取 $entities 条$pushedNote',
+            ? '同步完成（镜像已重建）：拉取 $entities 条$pushedNote$conflictNote'
+            : '同步完成：拉取 $entities 条$pushedNote$conflictNote',
         rebuilt: rebuilt,
       );
     } on SyncHttpException catch (error) {
@@ -556,7 +570,7 @@ class MobileSyncService {
 
   // ---------------------------------------------------------- 自动推送（B3·裁定 ③）
 
-  bool _autoPushing = false;
+  Completer<void>? _activeAutoPush;
   bool _autoPushQueued = false;
 
   /// 开单成功后的**自动推送**（B3 裁定 ③）：尽力而为，**不打扰用户**。
@@ -567,19 +581,25 @@ class MobileSyncService {
   /// - **并发（裁定 ③）**：推送中再有新单入队触发本方法 ⇒ 记一次「尾随」，
   ///   当前这轮结束后**自动再推一次** —— 连开三单只打两轮请求，不会三发并发。
   Future<SyncOutcome> autoPush() async {
-    if (_autoPushing) {
+    if (_activeAutoPush != null || _syncing) {
       _autoPushQueued = true;
       return const SyncOutcome(SyncOutcomeKind.error, '推送已在进行中 —— 完成后会自动补推一次');
     }
-    _autoPushing = true;
+    final done = Completer<void>();
+    _activeAutoPush = done;
     try {
       return await _autoPushInner();
     } finally {
-      _autoPushing = false;
-      if (_autoPushQueued) {
-        _autoPushQueued = false;
-        unawaited(autoPush());
-      }
+      _activeAutoPush = null;
+      done.complete();
+      _drainAutoPush();
+    }
+  }
+
+  void _drainAutoPush() {
+    if (!_syncing && _activeAutoPush == null && _autoPushQueued) {
+      _autoPushQueued = false;
+      unawaited(autoPush());
     }
   }
 
@@ -602,12 +622,16 @@ class MobileSyncService {
       final String message = report.attempts == 0
           ? '没有待同步的条目'
           : (report.remaining > 0
-                ? '已推送 ${report.sent + report.conflicts} 条，'
+                ? '已推送 ${report.sent} 条，'
                       '还有 ${report.remaining} 条待传 —— 回到开单页会继续'
                 : (report.errors.isEmpty
-                      ? '已推送 ${report.sent + report.conflicts} 条'
+                      ? '已推送 ${report.sent} 条'
                       : '推送未全部成功 —— 条目留在队列，稍后自动重试'));
-      return SyncOutcome.ok(message);
+      return SyncOutcome.ok(
+        report.conflicts == 0
+            ? message
+            : '$message，${report.conflicts} 条修改发生冲突，已采用主机版本',
+      );
     } on SyncHttpException catch (error) {
       if (error.statusCode == 401 || error.statusCode == 403) {
         return _authExpired();
@@ -902,6 +926,7 @@ class MobileSyncService {
     }
     _syncing = true;
     try {
+      await _activeAutoPush?.future;
       final SyncClient client = SyncClient(
         db: openMirror(),
         transport: transport ?? _defaultTransport(),
@@ -910,6 +935,12 @@ class MobileSyncService {
       );
       final SyncPushReport report = await client.reconcilePending();
       final int left = client.queue.counts().pendingCount;
+      if (report.conflicts > 0) {
+        return SyncOutcome(
+          SyncOutcomeKind.ok,
+          '${report.conflicts} 条修改发生冲突，已采用主机版本，还有 $left 条待传。',
+        );
+      }
       if (left == 0) {
         return const SyncOutcome(SyncOutcomeKind.ok, '重试成功，已经全部传到电脑了');
       }
@@ -926,6 +957,7 @@ class MobileSyncService {
       return SyncOutcome(SyncOutcomeKind.error, syncFailureMessage(error));
     } finally {
       _syncing = false;
+      _drainAutoPush();
     }
   }
 

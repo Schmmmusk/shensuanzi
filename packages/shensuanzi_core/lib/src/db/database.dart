@@ -185,7 +185,7 @@ class Db {
     final Database db = sqlite3.openInMemory();
     try {
       _configure(db, foreignKeys: foreignKeys);
-      _migrate(db, null);
+      _migrate(db, null, foreignKeys: foreignKeys);
       return Db._(db, foreignKeys: foreignKeys);
     } catch (_) {
       db.dispose();
@@ -220,10 +220,25 @@ class Db {
   /// **不返回任何东西**：备份路径由 [_backupBeforeMigration] 自己写到盘上，
   /// 没有人在此处消费它（曾经返回 `String?` 给「失败后恢复」用 ——
   /// 那条路径走不到，已删；见 [open] 的说明）。
-  static void _migrate(Database db, String? path, {bool foreignKeys = true}) {
+  static void _migrate(Database db, String? path, {required bool foreignKeys}) {
     final int current =
         db.select('PRAGMA user_version').first['user_version']! as int;
-    if (current == Schema.version) return;
+    if (current == Schema.version) {
+      // 旧版可能在外键检查之前就提交了版本号。主库首次用本版打开时复核一次。
+      if (foreignKeys &&
+          db.select('PRAGMA application_id').first.values.first != _ledgerId) {
+        db.execute('BEGIN IMMEDIATE');
+        try {
+          _checkReferences(db);
+          db.execute('PRAGMA application_id = $_ledgerId');
+          db.execute('COMMIT');
+        } catch (_) {
+          _rollbackQuietly(db);
+          rethrow;
+        }
+      }
+      return;
+    }
 
     // 旧代码打开新库 → **拒绝**（`SchemaTooNewException`）。
     // 拒绝比崩溃好：拒绝能告诉用户「升级软件或从备份恢复」，崩溃只会让
@@ -242,6 +257,7 @@ class Db {
         for (final String sql in Schema.createStatements) {
           db.execute(sql);
         }
+        if (foreignKeys) db.execute('PRAGMA application_id = $_ledgerId');
         db.execute('PRAGMA user_version = ${Schema.version}');
         db.execute('COMMIT');
       } catch (_) {
@@ -281,6 +297,10 @@ class Db {
           for (final String sql in steps) {
             db.execute(sql);
           }
+          if (v == Schema.version && foreignKeys) {
+            _checkReferences(db);
+            db.execute('PRAGMA application_id = $_ledgerId');
+          }
           db.execute('PRAGMA user_version = $v');
           db.execute('COMMIT');
         } catch (_) {
@@ -291,17 +311,15 @@ class Db {
     } finally {
       db.execute('PRAGMA foreign_keys = ${foreignKeys ? 'ON' : 'OFF'}');
     }
+  }
 
-    // 关过外键就要**复核一遍**：重建表最怕「搬完发现子表指向了不存在的行」，
-    // 而那种损坏在后续读写里表现为「查不到」而不是「报错」，极难定位。
-    final List<Map<String, Object?>> violations = db.select(
-      'PRAGMA foreign_key_check',
-    );
+  // SQLite 应用标识，仅对完成引用校验的权威账本写入。镜像允许分页时暂缺父行。
+  static const int _ledgerId = 0x53535a31;
+
+  static void _checkReferences(Database db) {
+    final ResultSet violations = db.select('PRAGMA foreign_key_check');
     if (violations.isNotEmpty) {
-      throw StateError(
-        '迁移后外键校验失败：${violations.length} 处引用不存在的行'
-        '（第一处：${violations.first}）。请从 .before-v$current 恢复并反馈。',
-      );
+      throw StateError('迁移后外键校验失败：有引用不存在的行（${violations.first}）。请从迁移前备份恢复。');
     }
   }
 

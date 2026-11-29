@@ -343,7 +343,7 @@ String backupOutcomeMessage(BackupOutcome outcome) {
 ///
 /// **③ 失败必须真的删掉 `.tmp`。**
 /// 原来的 `finally` 只删 `-wal` / `-shm`；而「校验不过」是 **return**，
-/// 不走外层 `catch`，`_cleanupTmp()` 不会执行 ⇒ 用户被告知「已删除不完整的备份」，
+/// 不走外层 `catch`，外层清理不会执行 ⇒ 用户被告知「已删除不完整的备份」，
 /// 而 `.tmp` 还在盘上。提示与实际不符，比不提示更糟。
 ///
 /// ⚠️ **公开只为让测试直接调**：`flutter test` 里造不出「检查完之后源文件才消失」
@@ -394,6 +394,7 @@ class BackupService {
 
   /// 遗漏 3：进行中的备份 —— 新请求直接复用同一个 Future，不重复执行
   Future<BackupOutcome>? _running;
+  bool _runningManual = false;
 
   /// 目录里最新一份备份的时间（解析**文件名**——名字是我们自己写的，
   /// 确定性强；不含未完成的 .tmp）。目录为空 / 没有合法备份 → `null`。
@@ -440,7 +441,14 @@ class BackupService {
 
   Future<BackupOutcome> _run({required Db db, required bool manual}) {
     final Future<BackupOutcome>? running = _running;
-    if (running != null) return running;
+    if (running != null) {
+      if (manual && !_runningManual) {
+        // 手动还原点永久保留。等待自动包落盘，再合并同时到达的手动请求。
+        return running.then((_) => _run(db: db, manual: true));
+      }
+      return running;
+    }
+    _runningManual = manual;
     final Future<BackupOutcome> future = _execute(db, manual);
     // 存**包装后**的 Future：并发方拿到的是同一个对象（遗漏 3 的可测形态）
     final Future<BackupOutcome> wrapped = future.whenComplete(
@@ -451,6 +459,7 @@ class BackupService {
   }
 
   Future<BackupOutcome> _execute(Db db, bool manual) async {
+    File? partial;
     try {
       // 遗漏 2：目录可写探测 —— 与**导出共用**同一套判断与措辞（`fs.dart`，
       // §AF 建议 1）。它会：缺失就建 → 建不出来（被删 / 只读 / 路径上蹲着
@@ -470,6 +479,7 @@ class BackupService {
       );
       final String target = p.join(backupDirectory, name.fileName);
       final String tmp = '$target.tmp';
+      partial = File(tmp);
       // 同一分钟防连点（手动）/ 重启重入（自动）：已有同名 → 跳过。
       // ⚠️ 跳过重拷**不跳过清理** —— 残留 .tmp 与过期自动包照常处理
       if (File(target).existsSync()) {
@@ -502,7 +512,11 @@ class BackupService {
       _applyRetention(dir);
       return BackupOutcome.ok(target);
     } catch (error, stack) {
-      _cleanupTmp(backupDirectory);
+      try {
+        if (partial != null && partial.existsSync()) partial.deleteSync();
+      } on FileSystemException catch (cleanup, trace) {
+        onFailure?.call(cleanup, trace);
+      }
       // #43：原始异常走 onFailure 进日志（构造点接 `_log`）；界面只给
       // 「本地文件」分类文案 —— 异常全文不再进用户可见面。
       onFailure?.call(error, stack);
@@ -510,14 +524,15 @@ class BackupService {
     }
   }
 
-  /// 保留策略清理 + 残留清理（遗漏 4-3：`.tmp` / 探针文件一并删）
+  /// 保留策略及本程序遗留的临时备份。目录可与其他应用共用。
   void _applyRetention(Directory dir) {
     final DateTime now = _now();
     final List<BackupFileName> files = <BackupFileName>[];
     for (final FileSystemEntity entity in dir.listSync()) {
       if (entity is! File) continue;
       final String base = p.basename(entity.path);
-      if (base.endsWith('.tmp') || base.startsWith('.probe-')) {
+      if (base.endsWith('.db.tmp') &&
+          BackupFileName.tryParse(base.substring(0, base.length - 4)) != null) {
         entity.deleteSync();
         continue;
       }
@@ -527,16 +542,6 @@ class BackupService {
     for (final BackupFileName expired in expiredAutoBackups(files, now)) {
       final File file = File(p.join(backupDirectory, expired.fileName));
       if (file.existsSync()) file.deleteSync();
-    }
-  }
-
-  static void _cleanupTmp(String directory) {
-    final Directory dir = Directory(directory);
-    if (!dir.existsSync()) return;
-    for (final FileSystemEntity entity in dir.listSync()) {
-      if (entity is File && p.basename(entity.path).endsWith('.tmp')) {
-        entity.deleteSync();
-      }
     }
   }
 }
