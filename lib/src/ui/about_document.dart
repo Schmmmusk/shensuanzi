@@ -20,12 +20,21 @@ library;
 
 import 'dart:io';
 
+import 'package:flutter/services.dart';
+
 /// 读取结果。`text == null` ⇒ 没找到（页面显示兜底文案）。
 class AboutDocument {
-  const AboutDocument({required this.text, required this.searched});
+  const AboutDocument({
+    required this.text,
+    required this.searched,
+    this.fromAsset = false,
+  });
 
   /// 文件内容；`null` = 没找到 / 读失败
   final String? text;
+
+  /// `true` = 内容来自**安装包内的资产**（磁盘上那份不在时）
+  final bool fromAsset;
 
   /// 依次找过的位置（给用户看"我去哪儿找过"，也方便开发态排查）
   final List<String> searched;
@@ -41,10 +50,11 @@ class AboutDocument {
 /// 少一层状态比省几毫秒更值。
 ///
 /// [searchDirs] 只给测试注入用；生产不传。
-AboutDocument loadAboutDocument(
+Future<AboutDocument> loadAboutDocument(
   String fileName, {
   List<Directory>? searchDirs,
-}) {
+  bool assetFallback = true,
+}) async {
   final List<Directory> dirs = searchDirs ?? _defaultSearchDirs();
   final List<String> searched = <String>[];
   for (final Directory dir in dirs) {
@@ -56,6 +66,22 @@ AboutDocument loadAboutDocument(
     } catch (_) {
       // 权限 / 编码问题：当作"没读到"，继续试下一个位置（不抛给 UI）
       continue;
+    }
+  }
+
+  // ① 磁盘上没有（Android 上**永远**没有：安装包里的文件不在可执行文件目录，
+  //    也不在 cwd）⇒ 退到**包内资产**。`pubspec.yaml` 的 `assets:` 里登记了
+  //    `LICENSE` / `THIRD_PARTY.md`，所以打包后一定读得到。
+  if (assetFallback) {
+    try {
+      final String text = await rootBundle.loadString(fileName);
+      return AboutDocument(
+        text: text,
+        searched: <String>[...searched, '（安装包内资产）$fileName'],
+        fromAsset: true,
+      );
+    } catch (_) {
+      // 资产也没登记 ⇒ 走下面的"没找到"
     }
   }
   return AboutDocument(text: null, searched: searched);

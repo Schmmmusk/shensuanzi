@@ -49,6 +49,12 @@ import 'product_name_autocomplete.dart';
 import 'notice.dart';
 import 'paint_first.dart';
 
+/// **宽屏表格的宽度阈值**（基准值，实际用 `scaledOf(context, …)` 换算）。
+///
+/// 720 以下 6 列会挤成一条缝 ⇒ 回落卡片版式（360 + 2 倍字号、108 极窄都走这条）。
+/// 阈值是**布局常量**，不是业务规则，所以放顶层。
+const double kLineTableMinWidth = 720;
+
 /// 店内销售开单页。
 class SalePage extends StatefulWidget {
   const SalePage({
@@ -1357,37 +1363,33 @@ class _SalePageState extends State<SalePage> {
         ),
       ],
       const SizedBox(height: 8),
-      for (int i = 0; i < _rows.length; i++)
-        _LineCard(
-          key: ValueKey<int>(i),
-          row: _rows[i],
-          index: i,
-          errors: _invalid == null || i >= _invalid!.lineErrors.length
-              ? null
-              : _invalid!.lineErrors[i],
-          stockOfProduct: _rows[i].product == null
-              ? null
-              : stockSnapshot[_rows[i].product!.id],
-          // M08：本地未同步影响（同一商品的队列 Δ）
-          unsyncedOfProduct: _rows[i].product == null
-              ? null
-              : unsyncedDelta[_rows[i].product!.id],
-          enabled: !_saving,
-          products: _products,
-          onPickedProduct: (Product p, {required String typedBefore}) =>
-              _pickCandidate(_rows[i], p, typedBefore: typedBefore),
-          // 主机出口才能建档；手机 QueueSink 给空回调（不弹假承诺）
-          onCreateRequested: widget.masterDataPolicy.canCreateProducts
-              ? (String typed) => _offerCreate(_rows[i], typed)
-              : (String _) {},
-          // ② 主机出口才能顺手建档（手机 QueueSink 不行）
-          allowTypedName: widget.sink.canCreateProducts,
-          onPickProduct: () => _pickProduct(i),
-          // M12（2026-10-08）：行内字段变了要**重算整单让价分摊** ——
-          // 以前只清错误，改完数量后合计 /「全款」读到的还是旧分摊（保存时才重算）
-          onChanged: _onRowChanged,
-          onRemove: _rows.length > 1 ? () => _removeRow(i) : null,
-        ),
+      // 2026-11-29（§2.2）：**宽屏走表格、窄屏走卡片**。
+      //
+      // 阈值 `720 × 当前缩放`（`scaledOf`）：720 以下 6 列会挤成一条缝，
+      // 所以窄屏保持原来的卡片（360 + 2 倍字号、108 极窄都走这条）。
+      // 切换只换排版、不换控制器 —— 输入框里的字不会因此丢失
+      //（控制器由页面持有，行 widget 只是换个壳）。
+      LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final bool useTable =
+              constraints.maxWidth >= scaledOf(context, kLineTableMinWidth);
+          final List<Widget> rowWidgets = <Widget>[
+            for (int i = 0; i < _rows.length; i++)
+              _lineRowWidget(
+                context,
+                i,
+                stockSnapshot,
+                unsyncedDelta,
+                useTable,
+              ),
+          ];
+          if (!useTable) return Column(children: rowWidgets);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[const LineTableHeader(), ...rowWidgets],
+          );
+        },
+      ),
       Align(
         alignment: Alignment.centerLeft,
         child: TextButton.icon(
@@ -1398,6 +1400,86 @@ class _SalePageState extends State<SalePage> {
       ),
     ],
   );
+
+  /// 一行明细：宽屏给表格行、窄屏给卡片。**参数完全相同**（Key 也不变），
+  /// 所以行为测试不必区分版式。
+  Widget _lineRowWidget(
+    BuildContext context,
+    int i,
+    Map<String, int> stockSnapshot,
+    Map<String, int> unsyncedDelta,
+    bool useTable,
+  ) {
+    final LineCardErrors errors = _errorsOf(i);
+    final int? stock = _rows[i].product == null
+        ? null
+        : stockSnapshot[_rows[i].product!.id];
+    final int? unsynced = _rows[i].product == null
+        ? null
+        : unsyncedDelta[_rows[i].product!.id];
+    final ValueChanged<String> onCreate =
+        widget.masterDataPolicy.canCreateProducts
+        ? (String typed) => _offerCreate(_rows[i], typed)
+        : (String _) {};
+    final VoidCallback? onRemove = _rows.length > 1
+        ? () => _removeRow(i)
+        : null;
+
+    if (useTable) {
+      return LineTableRow(
+        key: ValueKey<int>(i),
+        keyPrefix: 'sale',
+        row: _rows[i],
+        index: i,
+        errors: errors,
+        stockOfProduct: stock,
+        unsyncedOfProduct: unsynced,
+        enabled: !_saving,
+        allowTypedName: widget.sink.canCreateProducts,
+        products: _products,
+        onPickedProduct: (Product p, {required String typedBefore}) =>
+            _pickCandidate(_rows[i], p, typedBefore: typedBefore),
+        onCreateRequested: onCreate,
+        onPickProduct: () => _pickProduct(i),
+        onChanged: _onRowChanged,
+        onRemove: onRemove,
+      );
+    }
+    return _LineCard(
+      key: ValueKey<int>(i),
+      row: _rows[i],
+      index: i,
+      errors: _errorsOfTyped(i),
+      stockOfProduct: stock,
+      unsyncedOfProduct: unsynced,
+      enabled: !_saving,
+      products: _products,
+      onPickedProduct: (Product p, {required String typedBefore}) =>
+          _pickCandidate(_rows[i], p, typedBefore: typedBefore),
+      onCreateRequested: onCreate,
+      allowTypedName: widget.sink.canCreateProducts,
+      onPickProduct: () => _pickProduct(i),
+      onChanged: _onRowChanged,
+      onRemove: onRemove,
+    );
+  }
+
+  /// 归一化的错误（表格用）
+  LineCardErrors _errorsOf(int i) {
+    final Map<SaleLineField, String>? raw = _errorsOfTyped(i);
+    return LineCardErrors(
+      product: raw?[SaleLineField.product],
+      quantity: raw?[SaleLineField.quantity],
+      price: raw?[SaleLineField.unitPrice],
+      unit: raw?[SaleLineField.entryUnit],
+    );
+  }
+
+  /// 本页枚举的错误（卡片用）
+  Map<SaleLineField, String>? _errorsOfTyped(int i) =>
+      _invalid == null || i >= _invalid!.lineErrors.length
+      ? null
+      : _invalid!.lineErrors[i];
 
   /// 合计：**大字 + 右对齐 + 千分位**（用户最关心的数字）
   Widget _totalBar(ThemeData theme) => Padding(

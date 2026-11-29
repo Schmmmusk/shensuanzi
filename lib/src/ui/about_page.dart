@@ -274,10 +274,18 @@ Future<bool> openExternalUrl(String url) async {
 /// （`material/about.dart`），重名会让调用点报 "imported from both"，
 /// 也让后来者分不清点进去看到的是哪一个。
 class OpenSourceLicensePage extends StatelessWidget {
-  const OpenSourceLicensePage({super.key, this.searchDirs});
+  const OpenSourceLicensePage({
+    super.key,
+    this.searchDirs,
+    this.assetFallback = true,
+  });
 
   /// 测试注入用；生产不传（见 `about_document.dart` 的搜索顺序）
   final List<Directory>? searchDirs;
+
+  /// 磁盘读不到时是否退到**安装包内的资产**（生产恒为 `true`；
+  /// 只有"缺文件兜底"那条用例传 `false`）
+  final bool assetFallback;
 
   @override
   Widget build(BuildContext context) => _ProgramDocumentPage(
@@ -285,14 +293,16 @@ class OpenSourceLicensePage extends StatelessWidget {
     fileName: 'LICENSE',
     missingHint: '许可原文应该在这个文件里：',
     searchDirs: searchDirs,
+    assetFallback: assetFallback,
   );
 }
 
 /// 第三方组件（读 `THIRD_PARTY.md`）。
 class ThirdPartyPage extends StatelessWidget {
-  const ThirdPartyPage({super.key, this.searchDirs});
+  const ThirdPartyPage({super.key, this.searchDirs, this.assetFallback = true});
 
   final List<Directory>? searchDirs;
+  final bool assetFallback;
 
   @override
   Widget build(BuildContext context) => _ProgramDocumentPage(
@@ -300,6 +310,7 @@ class ThirdPartyPage extends StatelessWidget {
     fileName: 'THIRD_PARTY.md',
     missingHint: '组件与许可清单应该在这个文件里：',
     searchDirs: searchDirs,
+    assetFallback: assetFallback,
     // 2026-11-28：`.md` 要渲染成标题 + 表格，不能把 `#` 与 `|` 原样丢给用户
     markdown: true,
   );
@@ -307,88 +318,113 @@ class ThirdPartyPage extends StatelessWidget {
 
 /// 读「程序文件夹里的文本文件」并展示（长文本可滚，读不到有兜底）。
 ///
-/// **纯 `StatelessWidget`**：文件同步读（见 `loadAboutDocument` 注释），
-/// 所以没有 Future / 没有 loading 态 —— 页面没有状态可丢。
-class _ProgramDocumentPage extends StatelessWidget {
+/// 磁盘读是同步的；只有**磁盘上没有**时才异步读一次安装包内的资产
+/// （Android 上文件不在可执行目录，只能靠这条）。
+class _ProgramDocumentPage extends StatefulWidget {
   const _ProgramDocumentPage({
     required this.title,
     required this.fileName,
     required this.missingHint,
     this.searchDirs,
     this.markdown = false,
+    this.assetFallback = true,
   });
 
   final String title;
   final String fileName;
   final String missingHint;
 
+  /// 只给测试注入；生产为 `null`
+  final List<Directory>? searchDirs;
+
   /// `true` ⇒ 按 Markdown 渲染（标题 / 表格 / 列表）；`false` ⇒ 等宽原文
   final bool markdown;
 
-  /// 只给测试注入；生产为 `null`
-  final List<Directory>? searchDirs;
+  /// 磁盘读不到时是否退到包内资产（见 `about_document.dart`）
+  final bool assetFallback;
+
+  @override
+  State<_ProgramDocumentPage> createState() => _ProgramDocumentPageState();
+}
+
+class _ProgramDocumentPageState extends State<_ProgramDocumentPage> {
+  late final Future<AboutDocument> _future = loadAboutDocument(
+    widget.fileName,
+    searchDirs: widget.searchDirs,
+    assetFallback: widget.assetFallback,
+  );
 
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
-    final AboutDocument doc = loadAboutDocument(
-      fileName,
-      searchDirs: searchDirs,
-    );
-    if (!doc.found) {
-      // 安全兜底：绝不白屏 / 不崩。把"找过哪儿"写出来，用户能自己判断
-      return Scaffold(
-        appBar: AppBar(title: Text(title)),
-        body: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text(
-                '未能读取文件',
-                key: const Key('about-document-missing'),
-                style: theme.textTheme.titleMedium,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                '$missingHint$fileName\n'
-                '（可能在安装目录里，也可能被误删了。下面是我找过的位置。）',
-                style: TextStyle(height: 1.8, color: theme.hintColor),
-              ),
-              const SizedBox(height: 12),
-              for (final String path in doc.searched)
-                SelectableText(
-                  path,
-                  style: TextStyle(
-                    height: 1.6,
-                    fontSize: 12,
-                    color: theme.textTheme.bodySmall?.color,
-                  ),
-                ),
-            ],
-          ),
-        ),
-      );
-    }
-    if (markdown) {
-      return Scaffold(
-        appBar: AppBar(title: Text(title)),
-        body: SingleChildScrollView(
-          key: const Key('about-document-text'),
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-          child: MarkdownView(parseMarkdown(doc.text!)),
-        ),
-      );
-    }
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-        child: SelectableText(
-          doc.text!,
-          key: const Key('about-document-text'),
-          style: const TextStyle(height: 1.7, fontSize: 13),
-        ),
+      appBar: AppBar(title: Text(widget.title)),
+      body: FutureBuilder<AboutDocument>(
+        future: _future,
+        builder: (BuildContext context, AsyncSnapshot<AboutDocument> snap) {
+          if (snap.connectionState != ConnectionState.done) {
+            // ⚠️ **不要** `CircularProgressIndicator`：它是无限动画，
+            // `pumpAndSettle` 会一直等不到静止（测试会超时）。
+            // 这个读取是毫秒级的，给一行静态提示就够。
+            return const Padding(
+              padding: EdgeInsets.all(20),
+              child: Text('正在读取…'),
+            );
+          }
+          final AboutDocument doc =
+              snap.data ??
+              const AboutDocument(text: null, searched: <String>[]);
+          if (!doc.found) {
+            return _missing(theme, doc);
+          }
+          if (widget.markdown) {
+            return SingleChildScrollView(
+              key: const Key('about-document-text'),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+              child: MarkdownView(parseMarkdown(doc.text!)),
+            );
+          }
+          return SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            child: SelectableText(
+              doc.text!,
+              key: const Key('about-document-text'),
+              style: const TextStyle(height: 1.7, fontSize: 13),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _missing(ThemeData theme, AboutDocument doc) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            '未能读取文件',
+            key: const Key('about-document-missing'),
+            style: theme.textTheme.titleMedium,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '${widget.missingHint}${widget.fileName}\n'
+            '（可能在安装目录里，也可能被误删了。下面是我找过的位置。）',
+            style: TextStyle(height: 1.8, color: theme.hintColor),
+          ),
+          const SizedBox(height: 12),
+          for (final String path in doc.searched)
+            SelectableText(
+              path,
+              style: TextStyle(
+                height: 1.6,
+                fontSize: 12,
+                color: theme.textTheme.bodySmall?.color,
+              ),
+            ),
+        ],
       ),
     );
   }

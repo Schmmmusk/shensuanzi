@@ -118,6 +118,8 @@ flutter:
     # 源文件在 `generated-images/`，1024×1024；页面只显示 88 逻辑像素，
     # 所以 `Image.asset(..., cacheWidth:)` 按需解码，不要按原尺寸解。
     - assets/app_icon.png
+    - LICENSE
+    - THIRD_PARTY.md
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

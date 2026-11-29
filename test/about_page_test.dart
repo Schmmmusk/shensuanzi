@@ -178,7 +178,14 @@ void main() {
     addTearDown(() => empty.deleteSync(recursive: true));
 
     await tester.pumpWidget(
-      scaled(OpenSourceLicensePage(searchDirs: <Directory>[empty])),
+      scaled(
+        OpenSourceLicensePage(
+          searchDirs: <Directory>[empty],
+          // 必须关掉资产兜底：`LICENSE` 已登记进 pubspec 的 assets，
+          // 否则这里会读到打包内的真文件，「缺文件」这条路径就测不到了。
+          assetFallback: false,
+        ),
+      ),
     );
     await tester.pumpAndSettle();
 

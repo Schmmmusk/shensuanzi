@@ -226,17 +226,25 @@ void main() {
       }
     });
 
-    test('三页明细行都引用共享 `LineCard`（不再各自维护一份）', () {
-      for (final String page in <String>[
-        'sale_page',
-        'purchase_page',
-        'delivery_page',
-      ]) {
+    // 2026-11-29（§2.2 销售页表格化）：判据从「都引用 LineCard」扩成
+    // 「都引用 line_row.dart 的共享明细组件」—— 销售页用 `LineTableRow`（表格版式），
+    // 采购 / 送货仍是 `LineCard`（卡片版式，销售页验证后再复制）。
+    test('三页明细行都引用共享组件（LineTableRow / LineCard，不各自实现）', () {
+      // 销售页：表格版式；采购 / 送货：卡片版式（下一批再复制表格）
+      const Map<String, String> expectedComponent = <String, String>{
+        'sale_page': 'LineTableRow(',
+        'purchase_page': 'LineCard(',
+        'delivery_page': 'LineCard(',
+      };
+      for (final MapEntry<String, String> e in expectedComponent.entries) {
+        final String page = e.key;
         final String src = pageSource(page);
         expect(
           src,
-          contains('LineCard('),
-          reason: '$page 必须用 line_row.dart 的共享 LineCard（纪律 18：同构区不许再复制）',
+          contains(e.value),
+          reason:
+              '$page 必须用 line_row.dart 的共享明细组件 ${e.value}'
+              '（纪律 18：同构区不许再复制）',
         );
         expect(
           src,

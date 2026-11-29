@@ -304,46 +304,22 @@ class LineCard extends StatelessWidget {
               children: <Widget>[
                 Expanded(
                   flex: 5,
-                  child: allowTypedName
-                      ? ProductNameAutocomplete(
-                          fieldKey: Key('$keyPrefix-product-name'),
-                          pickerKey: Key('$keyPrefix-pick-product'),
-                          controller: row.name,
-                          focusNode: row.nameFocus,
-                          enabled: enabled,
-                          products: products,
-                          forPurchase: forPurchase,
-                          errorText: errors.product,
-                          onChangedText: (String text) {
-                            row.setName(text);
-                            onChanged();
-                          },
-                          onPicked: onPickedProduct,
-                          onPickPressed: onPickProduct,
-                          onCreateRequested: onCreateRequested,
-                        )
-                      : InkWell(
-                          onTap: enabled ? onPickProduct : null,
-                          focusNode: row.nameFocus,
-                          child: InputDecorator(
-                            isEmpty: row.product == null,
-                            decoration: InputDecoration(
-                              labelText: '商品 *',
-                              border: const OutlineInputBorder(),
-                              isDense: true,
-                              errorText: errors.product,
-                            ),
-                            child: Text(
-                              row.product?.name ?? '点此选商品',
-                              style: TextStyle(
-                                height: 1.6,
-                                color: row.product == null
-                                    ? theme.hintColor
-                                    : theme.colorScheme.onSurface,
-                              ),
-                            ),
-                          ),
-                        ),
+                  child: LineProductCell(
+                    keyPrefix: keyPrefix,
+                    row: row,
+                    enabled: enabled,
+                    allowTypedName: allowTypedName,
+                    forPurchase: forPurchase,
+                    products: products,
+                    errorText: errors.product,
+                    onChangedText: (String text) {
+                      row.setName(text);
+                      onChanged();
+                    },
+                    onPicked: onPickedProduct,
+                    onPickPressed: onPickProduct,
+                    onCreateRequested: onCreateRequested,
+                  ),
                 ),
                 const SizedBox(width: 8),
                 if (onRemove != null)
@@ -480,6 +456,388 @@ class LineCard extends StatelessWidget {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+// ============================================================ 表格版式（2026-11-29，§2.2）
+
+/// 商品格（卡片与表格**共用**）。抽出来是为了让两种版式只维护一份
+/// 「自动补全 / 点此选商品」的接线，不各写一遍。
+class LineProductCell extends StatelessWidget {
+  const LineProductCell({
+    super.key,
+    required this.keyPrefix,
+    required this.row,
+    required this.enabled,
+    required this.allowTypedName,
+    required this.forPurchase,
+    required this.products,
+    required this.errorText,
+    required this.onChangedText,
+    required this.onPicked,
+    required this.onPickPressed,
+    required this.onCreateRequested,
+  });
+
+  final String keyPrefix;
+  final LineRowModel row;
+  final bool enabled;
+  final bool allowTypedName;
+  final bool forPurchase;
+  final List<Product> products;
+  final String? errorText;
+  final ValueChanged<String> onChangedText;
+  final void Function(Product product, {required String typedBefore}) onPicked;
+  final VoidCallback onPickPressed;
+  final ValueChanged<String> onCreateRequested;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    if (allowTypedName) {
+      return ProductNameAutocomplete(
+        fieldKey: Key('$keyPrefix-product-name'),
+        pickerKey: Key('$keyPrefix-pick-product'),
+        controller: row.name,
+        focusNode: row.nameFocus,
+        enabled: enabled,
+        products: products,
+        forPurchase: forPurchase,
+        errorText: errorText,
+        onChangedText: onChangedText,
+        onPicked: onPicked,
+        onPickPressed: onPickPressed,
+        onCreateRequested: onCreateRequested,
+      );
+    }
+    return InkWell(
+      onTap: enabled ? onPickPressed : null,
+      focusNode: row.nameFocus,
+      child: InputDecorator(
+        isEmpty: row.product == null,
+        decoration: InputDecoration(
+          labelText: '商品 *',
+          border: const OutlineInputBorder(),
+          isDense: true,
+          errorText: errorText,
+        ),
+        child: Text(
+          row.product?.name ?? '点此选商品',
+          style: TextStyle(
+            height: 1.6,
+            color: row.product == null
+                ? theme.hintColor
+                : theme.colorScheme.onSurface,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 表格版式的**列宽**（flex）。表头与数据行必须用同一份，否则列会错开。
+class _TableCols {
+  static const int product = 36;
+  static const int unit = 8;
+  static const int quantity = 14;
+  static const int price = 14;
+  static const int amount = 18;
+  static const double actionWidth = 44;
+  static const double gap = 8;
+}
+
+/// 表格表头（`商品 | 单位 | 数量 | 单价 | 金额 |`）。
+///
+/// 数字列右对齐、文字列左对齐 —— 财务表的标准读法（用户 2026-11-29 裁定）。
+class LineTableHeader extends StatelessWidget {
+  const LineTableHeader({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final TextStyle style = TextStyle(
+      height: 1.6,
+      fontSize: 12,
+      fontWeight: FontWeight.w600,
+      color: theme.textTheme.bodySmall?.color,
+    );
+    Widget cell(String text, int flex, {TextAlign align = TextAlign.left}) =>
+        Expanded(
+          flex: flex,
+          child: Text(text, textAlign: align, style: style),
+        );
+
+    return Padding(
+      key: const Key('line-table-header'),
+      padding: const EdgeInsets.only(left: 12, right: 12, bottom: 4),
+      child: Row(
+        children: <Widget>[
+          cell('商品', _TableCols.product),
+          const SizedBox(width: _TableCols.gap),
+          cell('单位', _TableCols.unit),
+          const SizedBox(width: _TableCols.gap),
+          cell('数量', _TableCols.quantity, align: TextAlign.right),
+          const SizedBox(width: _TableCols.gap),
+          cell('单价', _TableCols.price, align: TextAlign.right),
+          const SizedBox(width: _TableCols.gap),
+          cell('金额', _TableCols.amount, align: TextAlign.right),
+          const SizedBox(width: _TableCols.actionWidth),
+        ],
+      ),
+    );
+  }
+}
+
+/// 表格版式的一行（销售页先用；采购 / 送货验证后再切）。
+///
+/// 与 [LineCard] 的区别**只在排版**：同样的 Key（`$keyPrefix-qty` 等）、
+/// 同样的控制器与回调 —— 所以行为测试不用改。
+class LineTableRow extends StatelessWidget {
+  const LineTableRow({
+    super.key,
+    required this.keyPrefix,
+    required this.row,
+    required this.index,
+    required this.errors,
+    this.stockOfProduct,
+    this.unsyncedOfProduct,
+    required this.enabled,
+    required this.allowTypedName,
+    this.forPurchase = false,
+    this.showStockHint = true,
+    required this.products,
+    required this.onPickedProduct,
+    required this.onPickProduct,
+    required this.onCreateRequested,
+    required this.onChanged,
+    required this.onRemove,
+  });
+
+  final String keyPrefix;
+  final LineRowModel row;
+  final int index;
+  final LineCardErrors errors;
+  final int? stockOfProduct;
+  final int? unsyncedOfProduct;
+  final bool enabled;
+  final bool allowTypedName;
+  final bool forPurchase;
+  final bool showStockHint;
+  final List<Product> products;
+  final void Function(Product product, {required String typedBefore})
+  onPickedProduct;
+  final VoidCallback onPickProduct;
+  final ValueChanged<String> onCreateRequested;
+  final VoidCallback onChanged;
+  final VoidCallback? onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final int? qty = row.baseQuantityValue;
+    final int snapshot = stockOfProduct ?? 0;
+    final int local = unsyncedOfProduct ?? 0;
+    final int estimated = snapshot + local;
+    final bool negativeStock =
+        row.product != null && qty != null && qty > estimated;
+
+    Widget numberField({
+      required Key key,
+      required TextEditingController controller,
+      required FocusNode focus,
+      required String label,
+      required String? error,
+      void Function(String)? onText,
+    }) => TextField(
+      key: key,
+      controller: controller,
+      focusNode: focus,
+      enabled: enabled,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      textInputAction: TextInputAction.next,
+      textAlign: TextAlign.right,
+      onSubmitted: (_) => FocusScope.of(context).nextFocus(),
+      onChanged: onText ?? (_) => onChanged(),
+      style: const TextStyle(
+        fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
+      ),
+      decoration: InputDecoration(
+        hintText: label,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+        border: const OutlineInputBorder(),
+        errorText: error,
+      ),
+    );
+
+    return Container(
+      key: ValueKey<String>('line-table-row-$index'),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: theme.dividerColor, width: 0.6),
+        ),
+      ),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Expanded(
+                flex: _TableCols.product,
+                child: LineProductCell(
+                  keyPrefix: keyPrefix,
+                  row: row,
+                  enabled: enabled,
+                  allowTypedName: allowTypedName,
+                  forPurchase: forPurchase,
+                  products: products,
+                  errorText: errors.product,
+                  onChangedText: (String text) {
+                    row.setName(text);
+                    onChanged();
+                  },
+                  onPicked: onPickedProduct,
+                  onPickPressed: onPickProduct,
+                  onCreateRequested: onCreateRequested,
+                ),
+              ),
+              const SizedBox(width: _TableCols.gap),
+              Expanded(
+                flex: _TableCols.unit,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(
+                    row.entryUnitDisplay,
+                    style: const TextStyle(height: 1.4),
+                  ),
+                ),
+              ),
+              const SizedBox(width: _TableCols.gap),
+              Expanded(
+                flex: _TableCols.quantity,
+                child: numberField(
+                  key: Key('$keyPrefix-qty'),
+                  controller: row.quantity,
+                  focus: row.quantityFocus,
+                  label: '数量',
+                  error: errors.quantity,
+                ),
+              ),
+              const SizedBox(width: _TableCols.gap),
+              Expanded(
+                flex: _TableCols.price,
+                child: numberField(
+                  key: Key('$keyPrefix-price'),
+                  controller: row.unitPrice,
+                  focus: row.priceFocus,
+                  label: '单价',
+                  error: errors.price,
+                  onText: (_) {
+                    row.priceTouched = row.unitPrice.text.trim().isNotEmpty;
+                    row.entryPriceKept = false;
+                    onChanged();
+                  },
+                ),
+              ),
+              const SizedBox(width: _TableCols.gap),
+              Expanded(
+                flex: _TableCols.amount,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(
+                    row.product == null
+                        ? ''
+                        : '¥${Money.formatGrouped(row.amountCents ?? 0)}',
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(
+                      height: 1.4,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: _TableCols.actionWidth,
+                child: onRemove == null
+                    ? const SizedBox.shrink()
+                    : IconButton(
+                        tooltip: '删除这一行',
+                        onPressed: onRemove,
+                        icon: const Icon(Icons.delete_outline, size: 20),
+                      ),
+              ),
+            ],
+          ),
+          // ---- 行的附属信息（不占横向列宽）----
+          if (row.canSwitchPackage && enabled) ...<Widget>[
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 8,
+              children: <Widget>[
+                ChoiceChip(
+                  label: Text(row.baseUnit ?? ''),
+                  focusNode: row.unitFocus,
+                  selected:
+                      row.entryUnit.isEmpty || row.entryUnit == row.baseUnit,
+                  onSelected: (_) {
+                    row.switchEntryUnit('');
+                    onChanged();
+                  },
+                ),
+                ChoiceChip(
+                  label: Text(row.packageUnit ?? ''),
+                  selected:
+                      row.entryUnit.isNotEmpty &&
+                      row.entryUnit == row.packageUnit,
+                  onSelected: (_) {
+                    row.switchEntryUnit(row.packageUnit ?? '');
+                    onChanged();
+                  },
+                ),
+              ],
+            ),
+          ],
+          if (errors.unit != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                errors.unit!,
+                style: TextStyle(color: theme.colorScheme.error, height: 1.6),
+              ),
+            ),
+          ...entryUnitHints(
+            theme: theme,
+            baseUnit: row.baseUnit,
+            packageUnit: row.packageUnit,
+            packageSize: row.packageSize,
+            entryUnit: row.entryUnit,
+            priceKept: row.entryPriceKept,
+          ),
+          if (showStockHint && row.product != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                negativeStock
+                    ? '当前库存 $estimated（打开本页时），本单会按负库存记账（成本按最近入库价）'
+                    : local == 0
+                    ? '当前库存 $snapshot（打开本页时）'
+                    : '当前库存 $estimated（打开本页时；权威 $snapshot，'
+                          '本地未同步 ${local > 0 ? '+' : ''}$local）',
+                style: TextStyle(
+                  height: 1.6,
+                  fontSize: 12,
+                  color: negativeStock
+                      ? theme.colorScheme.error
+                      : theme.textTheme.bodySmall?.color,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
