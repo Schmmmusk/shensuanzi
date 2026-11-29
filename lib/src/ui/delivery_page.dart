@@ -44,6 +44,7 @@ import 'keyboard_reveal.dart';
 import 'mobile_guidance_dialog.dart';
 import 'entry_page_title.dart';
 import 'line_row.dart';
+import 'scaled.dart';
 import 'stock_snapshot_cache.dart';
 import 'draft_banner.dart';
 import 'submit_error_summary.dart';
@@ -52,6 +53,9 @@ import 'product_form_dialog.dart';
 import 'product_name_autocomplete.dart';
 import 'notice.dart';
 import 'paint_first.dart';
+
+/// 宽屏表格阈值（三页同一份判据：`scaledOf(720)`）
+const double kLineTableMinWidth = 720;
 
 /// 店内送货页。
 class DeliveryPage extends StatefulWidget {
@@ -977,35 +981,22 @@ class _DeliveryPageState extends State<DeliveryPage> {
         ),
       ],
       const SizedBox(height: 8),
-      for (int i = 0; i < _rows.length; i++)
-        _LineCard(
-          key: ValueKey<int>(i),
-          row: _rows[i],
-          index: i,
-          errors: _invalid == null || i >= _invalid!.lineErrors.length
-              ? null
-              : _invalid!.lineErrors[i],
-          stockOfProduct: _rows[i].product == null
-              ? null
-              : _stockSnapshot.value[_rows[i].product!.id],
-          // M08：本地未同步影响（同一商品的队列 Δ）
-          unsyncedOfProduct: _rows[i].product == null
-              ? null
-              : _unsyncedDelta[_rows[i].product!.id],
-          enabled: !_saving,
-          products: _products,
-          onPickedProduct: (Product p, {required String typedBefore}) =>
-              _pickCandidate(_rows[i], p, typedBefore: typedBefore),
-          // 主机出口才能建档；手机 QueueSink 给空回调（不弹假承诺）
-          onCreateRequested: widget.masterDataPolicy.canCreateProducts
-              ? (String typed) => _offerCreate(_rows[i], typed)
-              : (String _) {},
-          // ② 主机出口才能顺手建档（手机 QueueSink 不行）
-          allowTypedName: widget.sink.canCreateProducts,
-          onPickProduct: () => _pickProduct(i),
-          onChanged: () => setState(() => _invalid = null),
-          onRemove: _rows.length > 1 ? () => _removeRow(i) : null,
-        ),
+      // 2026-11-29（§2.2 第二轮）：与销售页 1:1 —— 宽屏表格、窄屏卡片。
+      LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final bool useTable =
+              constraints.maxWidth >= scaledOf(context, kLineTableMinWidth);
+          final List<Widget> rows = <Widget>[
+            for (int i = 0; i < _rows.length; i++)
+              _deliveryRow(context, i, useTable),
+          ];
+          if (!useTable) return Column(children: rows);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[const LineTableHeader(), ...rows],
+          );
+        },
+      ),
       Align(
         alignment: Alignment.centerLeft,
         child: TextButton.icon(
@@ -1016,6 +1007,71 @@ class _DeliveryPageState extends State<DeliveryPage> {
       ),
     ],
   );
+
+  /// 一行明细：宽屏表格 / 窄屏卡片（Key 与行为完全一致）。
+  Widget _deliveryRow(BuildContext context, int i, bool useTable) {
+    final Map<DeliveryLineField, String>? raw =
+        _invalid == null || i >= _invalid!.lineErrors.length
+        ? null
+        : _invalid!.lineErrors[i];
+    final LineCardErrors errors = LineCardErrors(
+      product: raw?[DeliveryLineField.product],
+      quantity: raw?[DeliveryLineField.quantity],
+      price: raw?[DeliveryLineField.unitPrice],
+      unit: raw?[DeliveryLineField.entryUnit],
+    );
+    final ValueChanged<String> onCreate =
+        widget.masterDataPolicy.canCreateProducts
+        ? (String typed) => _offerCreate(_rows[i], typed)
+        : (String _) {};
+    final VoidCallback? onRemove = _rows.length > 1
+        ? () => _removeRow(i)
+        : null;
+    final int? stock = _rows[i].product == null
+        ? null
+        : _stockSnapshot.value[_rows[i].product!.id];
+    final int? unsynced = _rows[i].product == null
+        ? null
+        : _unsyncedDelta[_rows[i].product!.id];
+
+    if (useTable) {
+      return LineTableRow(
+        key: ValueKey<int>(i),
+        keyPrefix: 'delivery',
+        row: _rows[i],
+        index: i,
+        errors: errors,
+        stockOfProduct: stock,
+        unsyncedOfProduct: unsynced,
+        enabled: !_saving,
+        allowTypedName: widget.sink.canCreateProducts,
+        products: _products,
+        onPickedProduct: (Product p, {required String typedBefore}) =>
+            _pickCandidate(_rows[i], p, typedBefore: typedBefore),
+        onCreateRequested: onCreate,
+        onPickProduct: () => _pickProduct(i),
+        onChanged: () => setState(() => _invalid = null),
+        onRemove: onRemove,
+      );
+    }
+    return _LineCard(
+      key: ValueKey<int>(i),
+      row: _rows[i],
+      index: i,
+      errors: raw,
+      stockOfProduct: stock,
+      unsyncedOfProduct: unsynced,
+      enabled: !_saving,
+      products: _products,
+      onPickedProduct: (Product p, {required String typedBefore}) =>
+          _pickCandidate(_rows[i], p, typedBefore: typedBefore),
+      onCreateRequested: onCreate,
+      allowTypedName: widget.sink.canCreateProducts,
+      onPickProduct: () => _pickProduct(i),
+      onChanged: () => setState(() => _invalid = null),
+      onRemove: onRemove,
+    );
+  }
 
   /// 合计：**大字 + 右对齐 + 千分位**（用户最关心的数字）
   Widget _totalBar(ThemeData theme) => Padding(
@@ -1034,8 +1090,9 @@ class _DeliveryPageState extends State<DeliveryPage> {
         Text('合计', style: theme.textTheme.titleMedium),
         Text(
           '¥ ${Money.formatGrouped(_draft.totalCents)}',
+          key: const Key('delivery-total-amount'),
           textAlign: TextAlign.right,
-          style: theme.textTheme.headlineSmall?.copyWith(
+          style: theme.textTheme.headlineMedium?.copyWith(
             fontWeight: FontWeight.w700,
             fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
           ),
@@ -1085,7 +1142,8 @@ class _DeliveryPageState extends State<DeliveryPage> {
   Widget _remarkField() => TextField(
     controller: _remark,
     enabled: !_saving,
-    maxLines: 2,
+    // 与销售页 1:1（2026-11-29）：备注单行，别把按钮往下推
+    maxLines: 1,
     onChanged: (_) => setState(() {}),
     decoration: const InputDecoration(
       labelText: '备注（可选）',

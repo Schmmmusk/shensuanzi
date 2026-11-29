@@ -1576,14 +1576,29 @@ class _SalePageState extends State<SalePage> {
           runSpacing: 4,
           children: <Widget>[
             Text('本次收款', style: theme.textTheme.titleMedium),
-            TextButton(
+            // 2026-11-29（用户）：原来的「全款」是一段裸文字，看不出能点。
+            // 给浅底 + 图标 —— 形状本身就是"这是按钮"的提示（中老年尤其需要）。
+            TextButton.icon(
               // 没有账户时「全款」只会造出一条解不开的错 —— 禁用（死局预防）
               onPressed: (_saving || _accounts.isEmpty)
                   ? null
                   : _fillFullPayment,
               // F18-3：给个 Key 才能量**按钮**的点击区（量文字会量成 36）
               key: const Key('sale-full-payment'),
-              child: const Text('全款'),
+              style: TextButton.styleFrom(
+                backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                foregroundColor: theme.colorScheme.primary,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                minimumSize: const Size(0, 44),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              icon: const Icon(Icons.price_check, size: 18),
+              label: const Text('全款'),
             ),
           ],
         ),
@@ -1709,8 +1724,10 @@ class _SalePageState extends State<SalePage> {
         : '找零 ¥${Money.formatGrouped(Overpay(givenCents: given, dueCents: total).changeCents)}';
 
     final Widget givenField = SizedBox(
-      // 批 3 第 13 条：随缩放派生
-      width: scaledOf(context, wideAmountColumnBase),
+      // 批 3 第 13 条：随缩放派生。
+      // 2026-11-29（用户真机）：窄屏下 1000.00 这种四位数会被截 ⇒ 基准 120 → 148
+      //（多出的 28 逻辑宽正好放下「1000.00」+ 内边距）。
+      width: scaledOf(context, wideAmountColumnBase + 28),
       child: TextField(
         key: const Key('sale-given'),
         controller: _given,

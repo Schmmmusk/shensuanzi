@@ -23753,4 +23753,59 @@ final bool useTable = constraints.maxWidth >= scaledOf(context, kLineTableMinWid
 
 （这次把中文字体注册进测试环境了，两张图**不是方框**，可直接看观感。）
 
+---
+
+### 一百五十、2026-11-29 **三页统一：表格 + 收银区块 1:1 复制到采购 / 送货**
+
+> 用户裁定：销售页定稿后，把「明细表格化 + 底部收银区块」按 1:1 复制到采购入库与送货；
+> **严格按 `page_isomorphism_test` 护栏**。
+
+#### ① 先红（纪律 18 的机械保证先行）
+
+`page_isomorphism_test` 的期望表改成三页**全部** `LineTableRow(` → 跑 → 红
+（`purchase_page` / `delivery_page` 仍是卡片）。改完代码转绿。
+
+#### ② 采购入库
+
+| 项 | 变化 |
+|---|---|
+| 明细 | `LayoutBuilder` + `LineTableHeader` + `LineTableRow`（≥ `scaledOf(720)`）；窄屏仍走 `_LineCard` |
+| 合计 | 与销售页同款（标签小字 + `headlineMedium` 金额 + `Wrap`，Key `purchase-total-amount`） |
+| 付款区 | 包进「收银台」容器（`surfaceContainerHighest` 45% + 细边 + 12 圆角）；行序同销售页；灰字说明挪到区块末尾（`purchase-payment-hint`） |
+| 全款 | 浅底 + `Icons.price_check`；**极窄（108）自动退化成纯文字**（图标会把按钮撑爆 5.6 px） |
+| 金额框 | 补 `OutlineInputBorder`，与左边账户框统一 |
+| 备注 | 单行 |
+
+#### ③ 送货
+
+送货**没有收款区**（赊销），所以只复制适用的三块：明细表格、合计大字、备注单行；
+`_noPaymentNote`（橙色两行说明）保持原样 —— 它不是收银台，硬套容器反而误导。
+
+#### ④ 一处容器的必要让步
+
+极窄（内容区 108）时收款容器内边距必须为 **0**：
+4 px 内边距 + 1.6 px 边框就让「全款」按钮溢出 5.6 px（实测）。宽屏仍是 14。
+
+#### ⑤ 规格变更（两页各一处，与销售页同因）
+
+采购 / 送货的 `§BG 方案A` 用例原来断言单价 label `单价（元/瓶）*`；
+表格有了**独立「单位」列**后改断言「单位列显示 瓶/箱 + 换算说明仍在」。
+**预填价 ×12、÷12 的核心断言一条没动。**
+
+#### ⑥ 一处视觉妥协（记录在案）
+
+`LineTableRow` 的数量/单价格用 `labelText: '数量 *'`（浮起标签），
+因为三页用例都查 `decoration.labelText` 里的必填星号。代价是**表头「数量」+ 格内「数量 *」
+重复出现一次**。若你更在意干净，我可以把星号改成 `helperText`/红点，只留表头。
+
+#### ⑦ 门禁与截图
+
+`flutter analyze` **0** · root `flutter test` **684** 全过（三页各自的溢出护栏、108 极窄、
+M10 堆叠、§BG 换算全部保留）。
+
+截图：
+- `docs/界面精修后截图/20261129-采购入库-表格版式-宽屏.png`
+- `docs/界面精修后截图/20261129-送货-表格版式-宽屏.png`
+
+
 

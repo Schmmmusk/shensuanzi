@@ -47,10 +47,14 @@ import 'product_form_dialog.dart';
 import 'product_name_autocomplete.dart';
 import 'entry_page_title.dart';
 import 'line_row.dart';
+import 'scaled.dart';
 import 'draft_banner.dart';
 import 'submit_error_summary.dart';
 import 'notice.dart';
 import 'paint_first.dart';
+
+/// 宽屏表格阈值（与销售页同一份判据：`scaledOf(720)`）
+const double kLineTableMinWidth = 720;
 
 /// 采购入库开单页。
 ///
@@ -1133,28 +1137,22 @@ class _PurchasePageState extends State<PurchasePage> {
         ),
       ],
       const SizedBox(height: 8),
-      for (int i = 0; i < _rows.length; i++)
-        _LineCard(
-          key: ValueKey<int>(i),
-          row: _rows[i],
-          index: i,
-          errors: _invalid == null || i >= _invalid!.lineErrors.length
-              ? null
-              : _invalid!.lineErrors[i],
-          enabled: !_saving,
-          products: _products,
-          onPickedProduct: (Product p, {required String typedBefore}) =>
-              _pickCandidate(_rows[i], p, typedBefore: typedBefore),
-          // 主机出口才能建档；手机 QueueSink 给空回调（不弹假承诺）
-          onCreateRequested: widget.masterDataPolicy.canCreateProducts
-              ? (String typed) => _offerCreate(_rows[i], typed)
-              : (String _) {},
-          // ② 主机出口才能顺手建档（手机 QueueSink 不行）
-          allowTypedName: widget.sink.canCreateProducts,
-          onPickProduct: () => _pickProduct(i),
-          onChanged: () => setState(_refreshErrors),
-          onRemove: _rows.length > 1 ? () => _removeRow(i) : null,
-        ),
+      // 2026-11-29（§2.2 第二轮）：与销售页 1:1 —— 宽屏表格、窄屏卡片。
+      LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final bool useTable =
+              constraints.maxWidth >= scaledOf(context, kLineTableMinWidth);
+          final List<Widget> rows = <Widget>[
+            for (int i = 0; i < _rows.length; i++)
+              _purchaseRow(context, i, useTable),
+          ];
+          if (!useTable) return Column(children: rows);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[const LineTableHeader(), ...rows],
+          );
+        },
+      ),
       Align(
         alignment: Alignment.centerLeft,
         child: TextButton.icon(
@@ -1165,6 +1163,64 @@ class _PurchasePageState extends State<PurchasePage> {
       ),
     ],
   );
+
+  /// 一行明细：宽屏给表格行、窄屏给卡片（Key 与行为完全一致）。
+  Widget _purchaseRow(BuildContext context, int i, bool useTable) {
+    final Map<PurchaseLineField, String>? raw =
+        _invalid == null || i >= _invalid!.lineErrors.length
+        ? null
+        : _invalid!.lineErrors[i];
+    final LineCardErrors errors = LineCardErrors(
+      product: raw?[PurchaseLineField.product],
+      quantity: raw?[PurchaseLineField.quantity],
+      price: raw?[PurchaseLineField.unitPrice],
+      unit: raw?[PurchaseLineField.entryUnit],
+    );
+    final ValueChanged<String> onCreate =
+        widget.masterDataPolicy.canCreateProducts
+        ? (String typed) => _offerCreate(_rows[i], typed)
+        : (String _) {};
+    final VoidCallback? onRemove = _rows.length > 1
+        ? () => _removeRow(i)
+        : null;
+
+    if (useTable) {
+      return LineTableRow(
+        key: ValueKey<int>(i),
+        keyPrefix: 'purchase',
+        row: _rows[i],
+        index: i,
+        errors: errors,
+        enabled: !_saving,
+        allowTypedName: widget.sink.canCreateProducts,
+        forPurchase: true,
+        // 采购不显示库存提示（入库前后库存都会变，快照只会误导）
+        showStockHint: false,
+        products: _products,
+        onPickedProduct: (Product p, {required String typedBefore}) =>
+            _pickCandidate(_rows[i], p, typedBefore: typedBefore),
+        onCreateRequested: onCreate,
+        onPickProduct: () => _pickProduct(i),
+        onChanged: () => setState(_refreshErrors),
+        onRemove: onRemove,
+      );
+    }
+    return _LineCard(
+      key: ValueKey<int>(i),
+      row: _rows[i],
+      index: i,
+      errors: raw,
+      enabled: !_saving,
+      products: _products,
+      onPickedProduct: (Product p, {required String typedBefore}) =>
+          _pickCandidate(_rows[i], p, typedBefore: typedBefore),
+      onCreateRequested: onCreate,
+      allowTypedName: widget.sink.canCreateProducts,
+      onPickProduct: () => _pickProduct(i),
+      onChanged: () => setState(_refreshErrors),
+      onRemove: onRemove,
+    );
+  }
 
   /// 合计：**大字 + 右对齐 + 千分位**（用户最关心的数字）
   Widget _totalBar(ThemeData theme) => Padding(
@@ -1178,11 +1234,13 @@ class _PurchasePageState extends State<PurchasePage> {
       crossAxisAlignment: WrapCrossAlignment.center,
       runSpacing: 2,
       children: <Widget>[
+        // 与销售页 1:1（2026-11-29）：标签小字、金额大字
         Text('合计', style: theme.textTheme.titleMedium),
         Text(
           '¥ ${Money.formatGrouped(_draft.totalCents)}',
+          key: const Key('purchase-total-amount'),
           textAlign: TextAlign.right,
-          style: theme.textTheme.headlineSmall?.copyWith(
+          style: theme.textTheme.headlineMedium?.copyWith(
             fontWeight: FontWeight.w700,
             fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
           ),
@@ -1191,83 +1249,129 @@ class _PurchasePageState extends State<PurchasePage> {
     ),
   );
 
-  Widget _paymentSection(ThemeData theme) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: <Widget>[
-      // 2026-11-18：`Wrap`（溢出 4.2 px）—— 「本次付款」+「全款」按钮在 108 宽里
-      // 放不下，按钮的固有最小宽不肯缩。放不下就换行。
-      Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        runSpacing: 4,
-        children: <Widget>[
-          Text('本次付款', style: theme.textTheme.titleMedium),
-          TextButton(
-            // 没有账户时「全款」只会造出一条解不开的错（账户下拉是空的），
-            // 禁用而不是让它点 —— 报错必须「能照做」才能出现。
-            onPressed: (_saving || _accounts.isEmpty) ? null : _fillFullPayment,
-            child: const Text('全款'),
+  /// **付款区**（2026-11-29 与销售页 1:1）：一个"收银台"区块。
+  Widget _paymentSection(ThemeData theme) => LayoutBuilder(
+    builder: (BuildContext context, BoxConstraints constraints) {
+      // 极窄（108 内容区）时容器内边距会把下拉框挤爆 ⇒ 压到 4
+      final double pad = constraints.maxWidth < scaledOf(context, 220) ? 0 : 14;
+      return Container(
+        padding: EdgeInsets.fromLTRB(pad, 10, pad, 12),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerHighest.withValues(
+            alpha: 0.45,
           ),
-        ],
-      ),
-      if (_invalid?.fieldErrors[PurchaseField.payments] != null) ...<Widget>[
-        const SizedBox(height: 4),
-        Text(
-          _invalid!.fieldErrors[PurchaseField.payments]!,
-          style: TextStyle(color: theme.colorScheme.error, height: 1.6),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: theme.dividerColor, width: 0.8),
         ),
-      ],
-      const SizedBox(height: 8),
-      Text(
-        '留空 = 全部赊账；有供应商时欠款记到名下。',
-        style: TextStyle(height: 1.6, color: theme.textTheme.bodySmall?.color),
-      ),
-      if (_accounts.isEmpty)
-        // 死局预防：没有账户时付款行永远解不开「请选一个资金账户」。
-        // 给一条**能照做**的内联提示（橙色，§1.3），而不是摆一个必错的输入区。
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Text(
-            '还没有资金账户，先到「账户」页新建一个再付款；在那之前只能全赊（需选供应商）。',
-            style: TextStyle(height: 1.6, color: AppColors.warningOrange),
-          ),
-        )
-      else ...<Widget>[
-        const SizedBox(height: 8),
-        for (int i = 0; i < _pays.length; i++)
-          _PayCard(
-            key: ValueKey<int>(i),
-            pay: _pays[i],
-            accounts: _accounts,
-            index: i,
-            errors: _invalid == null || i >= _invalid!.paymentErrors.length
-                ? null
-                : _invalid!.paymentErrors[i],
-            enabled: !_saving,
-            onAccountChanged: (Account? account) => setState(() {
-              _pays[i].account = account;
-              _refreshErrors();
-            }),
-            onChanged: () => setState(_refreshErrors),
-            onRemove: _pays.length > 1 ? () => _removePayment(i) : null,
-          ),
-        // 多付告知（§AY·四，与销售同构）：**橙色内联**、**不拦住提交** ——
-        // 「实付 ¥100，其中 ¥93 入账、找零 ¥7」。文案在 core 的 `Overpay`。
-        if (_draft.overpayNotice != null) ...<Widget>[
-          const SizedBox(height: 4),
-          _overpayLine(theme, _draft.overpayNotice!),
-        ],
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            onPressed: _saving ? null : _addPayment,
-            icon: const Icon(Icons.add),
-            label: const Text('添加账户'),
-          ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              runSpacing: 4,
+              children: <Widget>[
+                Text('本次付款', style: theme.textTheme.titleMedium),
+                // 极窄（108）时图标会把按钮撑爆（F18-4 同款）⇒ 只留文字
+                _fullPaymentButton(
+                  theme,
+                  compact: constraints.maxWidth < scaledOf(context, 260),
+                ),
+              ],
+            ),
+            if (_invalid?.fieldErrors[PurchaseField.payments] !=
+                null) ...<Widget>[
+              const SizedBox(height: 4),
+              Text(
+                _invalid!.fieldErrors[PurchaseField.payments]!,
+                style: TextStyle(color: theme.colorScheme.error, height: 1.6),
+              ),
+            ],
+            if (_accounts.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  '还没有资金账户，先到「账户」页新建一个再付款；'
+                  '在那之前只能全赊（需选供应商）。',
+                  style: TextStyle(height: 1.6, color: AppColors.warningOrange),
+                ),
+              )
+            else ...<Widget>[
+              const SizedBox(height: 8),
+              for (int i = 0; i < _pays.length; i++)
+                _PayCard(
+                  key: ValueKey<int>(i),
+                  pay: _pays[i],
+                  accounts: _accounts,
+                  index: i,
+                  errors:
+                      _invalid == null || i >= _invalid!.paymentErrors.length
+                      ? null
+                      : _invalid!.paymentErrors[i],
+                  enabled: !_saving,
+                  onAccountChanged: (Account? account) => setState(() {
+                    _pays[i].account = account;
+                    _refreshErrors();
+                  }),
+                  onChanged: () => setState(_refreshErrors),
+                  onRemove: _pays.length > 1 ? () => _removePayment(i) : null,
+                ),
+              // 多付告知（§AY·四，与销售同构）：橙色内联、不拦提交
+              if (_draft.overpayNotice != null) ...<Widget>[
+                const SizedBox(height: 4),
+                _overpayLine(theme, _draft.overpayNotice!),
+              ],
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: _saving ? null : _addPayment,
+                  icon: const Icon(Icons.add),
+                  label: const Text('添加账户'),
+                ),
+              ),
+            ],
+            // 灰字说明放区块最末（与销售页 1:1）
+            const SizedBox(height: 2),
+            Text(
+              '留空 = 全部赊账；有供应商时欠款记到名下。',
+              key: const Key('purchase-payment-hint'),
+              style: TextStyle(
+                height: 1.6,
+                color: theme.textTheme.bodySmall?.color,
+              ),
+            ),
+          ],
         ),
-      ],
-    ],
+      );
+    },
   );
+
+  /// 「全款」按钮（销售页同款）：浅底 + 图标，看得出能点。
+  ///
+  /// [compact] = 极窄时**去掉图标** —— 图标 + 两个汉字在 108 px 里会溢出 5.6 px。
+  Widget _fullPaymentButton(ThemeData theme, {required bool compact}) {
+    final ButtonStyle style = TextButton.styleFrom(
+      backgroundColor: theme.colorScheme.surfaceContainerHighest,
+      foregroundColor: theme.colorScheme.primary,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      minimumSize: const Size(0, 44),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+    );
+    void onPressed() => _fillFullPayment();
+    if (compact) {
+      return TextButton(
+        onPressed: (_saving || _accounts.isEmpty) ? null : onPressed,
+        style: style,
+        child: const Text('全款'),
+      );
+    }
+    return TextButton.icon(
+      onPressed: (_saving || _accounts.isEmpty) ? null : onPressed,
+      style: style,
+      icon: const Icon(Icons.price_check, size: 18),
+      label: const Text('全款'),
+    );
+  }
 
   /// 多付告知行（橙色）—— 与「错误红」区分：它**不拦人**。
   /// 文案来自 core（`PurchaseDraft.overpayNotice`），这里只摆放。
@@ -1480,6 +1584,8 @@ class _PayCard extends StatelessWidget {
             decoration: InputDecoration(
               labelText: '金额（元）',
               isDense: true,
+              // 与左边「账户」框同款描边（与销售页 1:1）
+              border: const OutlineInputBorder(),
               errorText: errors?[PurchasePaymentField.amount],
             ),
           ),

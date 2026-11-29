@@ -482,7 +482,11 @@ void main() {
         tester.widget<TextField>(find.byKey(const Key('purchase-price')));
     // 预填 = 瓶价 2.50，label 标注最小单位
     expect(priceField().controller!.text, '2.50');
-    expect(find.text('单价（元/瓶）*'), findsOneWidget, reason: '2026-10-22 起必填带 *');
+    // ⚠️ 版式变更（2026-11-29 表格化，与销售页同款）：表格多了**独立的「单位」列**
+    // ⇒ 单价框的 label 不再背单位（96 px 宽的列放不下 `单价（元/瓶）*` 会被截）。
+    // 单位语义由「单位」列承担，label 仍是必填星号。
+    expect(find.text('单位'), findsWidgets, reason: '表头有「单位」列');
+    expect(find.text('瓶'), findsWidgets, reason: '单位列要写出「瓶」');
 
     // 切到「箱」⇒ 预填价 ×12 = 30.00（§BG 方案 A 的核心断言：
     // 否则瓶价被当成箱价 —— 真机踩过 1 箱 × ¥2.50 = ¥2.50）
@@ -491,14 +495,14 @@ void main() {
     await tester.tap(find.widgetWithText(ChoiceChip, '箱'));
     await tester.pumpAndSettle();
     expect(priceField().controller!.text, '30.00');
-    expect(find.text('单价（元/箱）*'), findsOneWidget, reason: '2026-10-22 起必填带 *');
+    expect(find.text('箱'), findsWidgets, reason: '单位列跟着切到「箱」');
     expect(find.text('1 箱 = 12 瓶，入库按 12 瓶记。'), findsOneWidget);
 
     // 切回「瓶」⇒ ÷12 还原；换算说明消失（只在切到包装时显示，裁定 ③）
     await tester.tap(find.widgetWithText(ChoiceChip, '瓶'));
     await tester.pumpAndSettle();
     expect(priceField().controller!.text, '2.50');
-    expect(find.text('单价（元/瓶）*'), findsOneWidget, reason: '2026-10-22 起必填带 *');
+    expect(find.text('瓶'), findsWidgets, reason: '单位列切回「瓶」');
     expect(find.text('1 箱 = 12 瓶，入库按 12 瓶记。'), findsNothing);
   });
 

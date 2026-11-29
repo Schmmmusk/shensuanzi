@@ -231,10 +231,11 @@ void main() {
     // 采购 / 送货仍是 `LineCard`（卡片版式，销售页验证后再复制）。
     test('三页明细行都引用共享组件（LineTableRow / LineCard，不各自实现）', () {
       // 销售页：表格版式；采购 / 送货：卡片版式（下一批再复制表格）
+      // 2026-11-29：三页**全部**改成表格版式（销售页验证通过后 1:1 复制）
       const Map<String, String> expectedComponent = <String, String>{
         'sale_page': 'LineTableRow(',
-        'purchase_page': 'LineCard(',
-        'delivery_page': 'LineCard(',
+        'purchase_page': 'LineTableRow(',
+        'delivery_page': 'LineTableRow(',
       };
       for (final MapEntry<String, String> e in expectedComponent.entries) {
         final String page = e.key;

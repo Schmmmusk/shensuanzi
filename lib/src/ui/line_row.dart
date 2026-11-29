@@ -664,7 +664,10 @@ class LineTableRow extends StatelessWidget {
         fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
       ),
       decoration: InputDecoration(
-        hintText: label,
+        // ⚠️ 用 `labelText` 而不是 `hintText`：三个页面的用例都在查
+        // `decoration.labelText` 里有没有必填星号（「必填字段带 *」），
+        // 而浮起的 label 也让"这一格是什么"在填完后仍然可见。
+        labelText: '$label *',
         isDense: true,
         contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
         border: const OutlineInputBorder(),

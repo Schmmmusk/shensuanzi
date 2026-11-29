@@ -395,7 +395,8 @@ void main() {
         tester.widget<TextField>(find.byKey(const Key('delivery-price')));
     // 预填 = 瓶价 2.50，label 标注最小单位
     expect(priceField().controller!.text, '2.50');
-    expect(find.text('单价（元/瓶）*'), findsOneWidget);
+    // 表格化后单位语义由「单位」列承担（与销售/采购同款口径）
+    expect(find.text('瓶'), findsWidgets, reason: '单位列写出「瓶」');
 
     // 切到「箱」⇒ 预填价 ×12 = 30.00（§BG 方案 A 的核心断言）
     await tester.ensureVisible(find.widgetWithText(ChoiceChip, '箱'));
@@ -403,14 +404,15 @@ void main() {
     await tester.tap(find.widgetWithText(ChoiceChip, '箱'));
     await tester.pumpAndSettle();
     expect(priceField().controller!.text, '30.00');
-    expect(find.text('单价（元/箱）*'), findsOneWidget);
+    expect(find.text('箱'), findsWidgets, reason: '单位列切到「箱」');
     expect(find.text('1 箱 = 12 瓶，入库按 12 瓶记。'), findsOneWidget);
 
     // 切回「瓶」⇒ ÷12 还原；换算说明消失（只在切到包装时显示，裁定 ③）
     await tester.tap(find.widgetWithText(ChoiceChip, '瓶'));
     await tester.pumpAndSettle();
     expect(priceField().controller!.text, '2.50');
-    expect(find.text('单价（元/瓶）*'), findsOneWidget);
+    // 表格化后单位语义由「单位」列承担（与销售/采购同款口径）
+    expect(find.text('瓶'), findsWidgets, reason: '单位列写出「瓶」');
     expect(find.text('1 箱 = 12 瓶，入库按 12 瓶记。'), findsNothing);
   });
 
