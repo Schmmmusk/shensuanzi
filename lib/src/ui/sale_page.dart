@@ -1482,157 +1482,194 @@ class _SalePageState extends State<SalePage> {
       : _invalid!.lineErrors[i];
 
   /// 合计：**大字 + 右对齐 + 千分位**（用户最关心的数字）
+  /// **结算区**（2026-11-29 区块化）：左边大字合计、右边整单让价。
+  ///
+  /// 为什么把让价挪上来：它原来孤零零躺在合计下面，用户看不出它属于
+  /// 「这单多少钱」这件事 —— 而它恰恰是唯一能改合计的输入。
   Widget _totalBar(ThemeData theme) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 8),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    child: Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      runSpacing: 8,
       children: <Widget>[
-        // M13（2026-10-08）：**窄屏 + 大金额不溢出** —— 原来是
-        // `Row[Text, Spacer, Text]`：金额那格没有弹性，小屏 + 超大字号下
-        // 「¥ 9,999,990」会被裁掉（报告实测）。改成「合计 + Expanded(右对齐金额)」：
-        // 放得下视觉同旧，放不下自动换行。
-        // F18-4（2026-11-17）：极窄（内容区 108）时「合计 + 金额」也放不下 ——
-        // 金额那格是 `Expanded`，但**金额本身是一个不可断行的词**
-        //（`¥ 19.00` 在 2 倍字号下 ~130 px），缩到 32 px 也换不了行 ⇒ 溢出 8.3 px。
-        // 改 `Wrap`：放得下时 `spaceBetween` 与旧 `Row` 视觉一致（标签靠左、金额贴右），
-        // 放不下就让金额落到第二行。**能换行，不许挤。**
+        // 合计：**大字**（用户最关心的数字），金额用等宽数字防跳动
+        // ⚠️ 用 `Wrap` 不用 `Row`：超大字号 + 极窄窗口下「合计」标签 + 大字金额
+        // 会超出可用宽度（F18-1 同款病）。放不下就让金额落到第二行 ——
+        // 金额**不许被截断**（截断的金额比换行危险得多）。
         Wrap(
-          alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
           runSpacing: 2,
           children: <Widget>[
             Text('合计', style: theme.textTheme.titleMedium),
             Text(
               '¥ ${Money.formatGrouped(_draft.totalCents)}',
-              textAlign: TextAlign.right,
-              style: theme.textTheme.headlineSmall?.copyWith(
+              key: const Key('sale-total-amount'),
+              style: theme.textTheme.headlineMedium?.copyWith(
                 fontWeight: FontWeight.w700,
                 fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
               ),
             ),
           ],
         ),
-        const SizedBox(height: 8),
-        TextField(
-          key: const Key('sale-discount'),
-          controller: _discountAll,
-          focusNode: _discountFocus,
-          enabled: !_saving,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          onChanged: (_) {
-            _syncSpread();
-            setState(() {});
-          },
-          decoration: InputDecoration(
-            labelText: '整单让价（可选）',
-            hintText: '例：2.00',
-            isDense: true,
-            prefixText: '- ¥',
-            errorText: _discountError,
-            helperText: '从最后一行往前分摊；每行让价不超过它自己的金额',
+        // 整单让价：带底色的输入框 —— 让人一眼看出"这里可以点/可以改"
+        SizedBox(
+          width: scaledOf(context, 240),
+          child: TextField(
+            key: const Key('sale-discount'),
+            controller: _discountAll,
+            focusNode: _discountFocus,
+            enabled: !_saving,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            textAlign: TextAlign.right,
+            onChanged: (_) {
+              _syncSpread();
+              setState(() {});
+            },
+            decoration: InputDecoration(
+              labelText: '整单让价（可选）',
+              hintText: '例：2.00',
+              isDense: true,
+              filled: true,
+              fillColor: theme.colorScheme.surfaceContainerHighest,
+              prefixText: '- ¥',
+              errorText: _discountError,
+              helperText: '从最后一行往前分摊',
+              border: const OutlineInputBorder(),
+            ),
           ),
         ),
       ],
     ),
   );
 
-  Widget _paymentSection(ThemeData theme) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: <Widget>[
-      // F18-4：同样改 `Wrap`（溢出 4.2 px）—— 「本次收款」+「全款」按钮在 108 px
-      // 里放不下，而按钮的固有最小宽（≥64）不肯缩。放不下就换行。
-      Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        runSpacing: 4,
-        children: <Widget>[
-          Text('本次收款', style: theme.textTheme.titleMedium),
-          TextButton(
-            // 没有账户时「全款」只会造出一条解不开的错 —— 禁用（死局预防）
-            onPressed: (_saving || _accounts.isEmpty) ? null : _fillFullPayment,
-            // F18-3：给个 Key 才能量**按钮**的点击区（量文字会量成 36）
-            key: const Key('sale-full-payment'),
-            child: const Text('全款'),
-          ),
-        ],
-      ),
-      if (_invalid?.fieldErrors[SaleField.payments] != null) ...<Widget>[
-        const SizedBox(height: 4),
-        Text(
-          _invalid!.fieldErrors[SaleField.payments]!,
-          style: TextStyle(color: theme.colorScheme.error, height: 1.6),
+  /// **收款区**（2026-11-29 区块化）：一个"收银台"区块。
+  ///
+  /// 视觉：极浅底色 + 细边框 + 圆角 —— 与上方商品明细区分开，但**不喧哗**
+  ///（底色取 `surfaceContainerHighest`，深色主题下同样成立）。
+  /// 逻辑：一个字没动，只挪了顺序（说明文字从"账户上方"挪到这组的最下方）。
+  Widget _paymentSection(ThemeData theme) => LayoutBuilder(
+    builder: (BuildContext context, BoxConstraints constraints) {
+      // 极窄（F18-4 的 108 px 内容区）：容器内边距会再吃掉 28 px，
+      // 里面的下拉框就没活路了 ⇒ 窄到一定程度把内边距压到 4。
+      final double pad = constraints.maxWidth < scaledOf(context, 220) ? 4 : 14;
+      return _paymentCard(theme, pad);
+    },
+  );
+
+  Widget _paymentCard(ThemeData theme, double pad) => Container(
+    padding: EdgeInsets.fromLTRB(pad, 10, pad, 12),
+    decoration: BoxDecoration(
+      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: theme.dividerColor, width: 0.8),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        // F18-4：同样改 `Wrap`（溢出 4.2 px）—— 「本次收款」+「全款」按钮在 108 px
+        // 里放不下，而按钮的固有最小宽（≥64）不肯缩。放不下就换行。
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          runSpacing: 4,
+          children: <Widget>[
+            Text('本次收款', style: theme.textTheme.titleMedium),
+            TextButton(
+              // 没有账户时「全款」只会造出一条解不开的错 —— 禁用（死局预防）
+              onPressed: (_saving || _accounts.isEmpty)
+                  ? null
+                  : _fillFullPayment,
+              // F18-3：给个 Key 才能量**按钮**的点击区（量文字会量成 36）
+              key: const Key('sale-full-payment'),
+              child: const Text('全款'),
+            ),
+          ],
         ),
-      ],
-      const SizedBox(height: 8),
-      Text(
-        '留空 = 全部赊账；有客户时欠款记到名下。',
-        style: TextStyle(height: 1.6, color: theme.textTheme.bodySmall?.color),
-      ),
-      if (_accounts.isEmpty)
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Text(
-            '还没有资金账户，先到「账户」页新建一个再收款；'
-            '在那之前只能全赊（需选客户）。',
-            style: TextStyle(height: 1.6, color: AppColors.warningOrange),
-          ),
-        )
-      else ...<Widget>[
-        const SizedBox(height: 8),
-        for (int i = 0; i < _pays.length; i++)
-          _PayCard(
-            key: ValueKey<int>(i),
-            pay: _pays[i],
-            accounts: _accounts,
-            index: i,
-            errors: _invalid == null || i >= _invalid!.paymentErrors.length
-                ? null
-                : _invalid!.paymentErrors[i],
-            enabled: !_saving,
-            onAccountChanged: (Account? account) => setState(() {
-              _pays[i].account = account;
-              _refreshErrors();
-            }),
-            onChanged: () => setState(_refreshErrors),
-            onRemove: _pays.length > 1 ? () => _removePayment(i) : null,
-          ),
-        // 超收告知（§AX·一）：**橙色内联**、**不拦住提交** ——
-        // 「实收 ¥100，其中 ¥93 入账、找零 ¥7」。文案在 core 的 `Overpay`，
-        // 与核销对话框、与下方按钮文字**同源**。
-        if (_overpayNotice != null) ...<Widget>[
+        if (_invalid?.fieldErrors[SaleField.payments] != null) ...<Widget>[
           const SizedBox(height: 4),
-          _overpayLine(theme, _overpayNotice!),
+          Text(
+            _invalid!.fieldErrors[SaleField.payments]!,
+            style: TextStyle(color: theme.colorScheme.error, height: 1.6),
+          ),
         ],
-        // 现金找零辅助行（§AJ·AI-4）：要用就用、不用就不看（不做成弹窗 ——
-        // 收款是高频动作，弹窗每次都多一步）
-        if (_showCashChange) ...<Widget>[
-          const SizedBox(height: 4),
-          _cashChangeRow(theme),
-          // #40④：填了「顾客给了」却没填够收款框 ⇒ **提交前**说清会发生什么
-          // （不拦人：用户可能只是拿它算个数，与「不够」同款处置）
-          if (_cashGivenNotice != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                _cashGivenNotice!,
-                key: const Key('sale-cash-given-notice'),
-                style: const TextStyle(
-                  height: 1.6,
-                  color: AppColors.warningOrange,
+        if (_accounts.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              '还没有资金账户，先到「账户」页新建一个再收款；'
+              '在那之前只能全赊（需选客户）。',
+              style: TextStyle(height: 1.6, color: AppColors.warningOrange),
+            ),
+          )
+        else ...<Widget>[
+          const SizedBox(height: 8),
+          for (int i = 0; i < _pays.length; i++)
+            _PayCard(
+              key: ValueKey<int>(i),
+              pay: _pays[i],
+              accounts: _accounts,
+              index: i,
+              errors: _invalid == null || i >= _invalid!.paymentErrors.length
+                  ? null
+                  : _invalid!.paymentErrors[i],
+              enabled: !_saving,
+              onAccountChanged: (Account? account) => setState(() {
+                _pays[i].account = account;
+                _refreshErrors();
+              }),
+              onChanged: () => setState(_refreshErrors),
+              onRemove: _pays.length > 1 ? () => _removePayment(i) : null,
+            ),
+          // 超收告知（§AX·一）：**橙色内联**、**不拦住提交** ——
+          // 「实收 ¥100，其中 ¥93 入账、找零 ¥7」。文案在 core 的 `Overpay`，
+          // 与核销对话框、与下方按钮文字**同源**。
+          if (_overpayNotice != null) ...<Widget>[
+            const SizedBox(height: 4),
+            _overpayLine(theme, _overpayNotice!),
+          ],
+          // 现金找零辅助行（§AJ·AI-4）：要用就用、不用就不看（不做成弹窗 ——
+          // 收款是高频动作，弹窗每次都多一步）
+          if (_showCashChange) ...<Widget>[
+            const SizedBox(height: 4),
+            _cashChangeRow(theme),
+            // #40④：填了「顾客给了」却没填够收款框 ⇒ **提交前**说清会发生什么
+            // （不拦人：用户可能只是拿它算个数，与「不够」同款处置）
+            if (_cashGivenNotice != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  _cashGivenNotice!,
+                  key: const Key('sale-cash-given-notice'),
+                  style: const TextStyle(
+                    height: 1.6,
+                    color: AppColors.warningOrange,
+                  ),
                 ),
               ),
+          ],
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: _saving ? null : _addPayment,
+              icon: const Icon(Icons.add),
+              label: const Text('添加账户'),
             ),
-        ],
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            onPressed: _saving ? null : _addPayment,
-            icon: const Icon(Icons.add),
-            label: const Text('添加账户'),
           ),
-        ),
+          // 灰字说明放在**区块最末**（用户裁定：第四行）—— 先看得数，再看规则
+          const SizedBox(height: 2),
+          Text(
+            '留空 = 全部赊账；有客户时欠款记到名下。',
+            key: const Key('sale-payment-hint'),
+            style: TextStyle(
+              height: 1.6,
+              color: theme.textTheme.bodySmall?.color,
+            ),
+          ),
+        ],
       ],
-    ],
+    ),
   );
 
   /// 超收告知行（橙色）—— §AX·一：「实收 ¥100，其中 ¥93 入账、找零 ¥7」。
@@ -1794,14 +1831,20 @@ class _SalePageState extends State<SalePage> {
   ///
   /// ⚠️ `onChanged` 只为**触发重建**：返回拦截（M09）的 `canPop` 在 build 时求值，
   /// 备注变了不重建的话，「只填备注 + 按返回」仍会直接走掉（M11）。
+  /// 备注：**单行**（2026-11-29 用户裁定）。
+  ///
+  /// 原来 2 行 —— 底部本来就长，备注是低频项，多给一行只把按钮往下推。
+  /// 真要写长备注，输入框里回车会自动变成横向滚动（Flutter 的单行 TextField 行为），
+  /// 内容不会被截断。
   Widget _remarkField() => TextField(
     controller: _remark,
     focusNode: _remarkFocus,
     enabled: !_saving,
-    maxLines: 2,
+    maxLines: 1,
     onChanged: (_) => setState(() {}),
     decoration: const InputDecoration(
       labelText: '备注（可选）',
+      isDense: true,
       border: OutlineInputBorder(),
     ),
   );
@@ -1985,6 +2028,9 @@ class _PayCard extends StatelessWidget {
       decoration: InputDecoration(
         labelText: '金额（元）',
         isDense: true,
+        // 2026-11-29：与左边「账户」框统一成描边样式 —— 收款区是一个区块，
+        // 里面一个框有线、一个框只有下划线，看着像没画完。
+        border: const OutlineInputBorder(),
         errorText: errors?[SalePaymentField.amount],
       ),
     );
