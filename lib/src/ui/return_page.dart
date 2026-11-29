@@ -86,6 +86,7 @@ class _ReturnPageState extends State<ReturnPage> {
   Map<String, ReturnQuota> _quotas = const <String, ReturnQuota>{};
   List<String> _productIds = const <String>[];
   ReturnDraftInvalid? _invalid;
+  Map<String, Map<ReturnLineField, String>> _errorsByProduct = {};
 
   /// 保存失败要**滚回页顶**（§CV·八十 批 1 ③）
   final ScrollController _scroll = ScrollController();
@@ -113,9 +114,12 @@ class _ReturnPageState extends State<ReturnPage> {
     for (final String pid in _productIds) {
       final ReturnQuota quota = _quotas[pid]!;
       _qty[pid] = TextEditingController(
-        text: widget.fullReturn ? '${quota.remainingQuantity}' : '',
+        text: widget.fullReturn && quota.remainingQuantity > 0
+            ? '${quota.remainingEntryQuantity}'
+            : '',
       );
-      final int? defaultAmount = widget.fullReturn
+      final int? defaultAmount =
+          widget.fullReturn && quota.remainingQuantity > 0
           ? quota.remainingAmountCents
           : null;
       _amount[pid] = TextEditingController(
@@ -241,7 +245,7 @@ class _ReturnPageState extends State<ReturnPage> {
       showSnack(context, const SnackBar(content: Text('请先填至少一行的退货数量')));
       return;
     }
-    if (draft.totalCents <= 0) {
+    if (draft.validate().containsKey(ReturnField.lines)) {
       showSnack(context, const SnackBar(content: Text('退货金额合计要大于 0')));
       return;
     }
@@ -264,6 +268,10 @@ class _ReturnPageState extends State<ReturnPage> {
     } on ReturnDraftInvalid catch (error) {
       setState(() {
         _invalid = error;
+        _errorsByProduct = {
+          for (var i = 0; i < draft.lines.length; i++)
+            draft.lines[i].productId: error.lineErrors[i],
+        };
         _saving = false;
       });
       _scrollToTop();
@@ -481,7 +489,7 @@ class _ReturnPageState extends State<ReturnPage> {
     }
     final Map<ReturnLineField, String>? errors = _invalid == null
         ? null
-        : _invalid!.lineErrors[_productIds.indexOf(pid)];
+        : _errorsByProduct[pid];
     // 超额提示：**实时**内联橙色（裁定 R2 细节 2：不拦人，保存时校验兜底）
     final int? liveQty = int.tryParse(_qty[pid]!.text.trim());
     final int? liveBase = liveQty == null

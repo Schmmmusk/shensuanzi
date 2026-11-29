@@ -23,6 +23,9 @@ class SyncCursorKeys {
   static const String settle = 'settle_since';
   static const String doc = 'doc_since';
 
+  /// 可选能力。游标包含主机快照上界，独立于单据创建顺序。
+  static const String docUpdates = 'doc_updates';
+
   // ---- 主数据：一律 (updated_at, id)
   static const String products = 'products_since';
   static const String parties = 'parties_since';

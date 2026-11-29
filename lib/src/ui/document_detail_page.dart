@@ -149,11 +149,17 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
     _load();
   }
 
+  bool _allGoodsReturned = false;
+
   void _load() {
     final DocumentSummary? summary = widget.settlements.summaryOf(
       widget.documentId,
     );
     _summary = summary;
+    _allGoodsReturned =
+        summary != null &&
+        summary.returnedCount > 0 &&
+        widget.settlements.allGoodsReturned(summary.document);
     if (summary == null) {
       _lines = const <DocumentLine>[];
       _links = const <SettlementView>[];
@@ -188,9 +194,7 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
     final bool? inbound = SettlementService.isInbound(summary.document.docType);
     if (inbound == null) return;
 
-    final int unsettled = widget.settlements.unsettledCentsOf(
-      widget.documentId,
-    );
+    final int unsettled = widget.settlements.cashToSettleOf(summary.document);
     // 退货单走同一套流程，只把词换成「退款」——
     // 「付款 / 未付」对着退货单读会让人懵（2026-10-07，`docs/reply.md` §2）
     final bool isReturn = SettlementService.isReturnType(
@@ -453,31 +457,10 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
   Widget _amountCard(ThemeData theme, DocumentSummary summary) {
     final Document doc = summary.document;
     // §审查 BUG-04：真实未收 = 金额 − 已核销 − 该单累计退货冲减
-    final int unsettled = widget.settlements.unsettledCentsOf(
-      widget.documentId,
-    );
-    // #38 甲（2026-10-14，用户裁定）：**全退之后不再显示「还要收多少 / 欠多少」**
-    // —— 那句数字本身会误导（原样显示是 `¥-120.00`），说一句「已全部退清」就够。
-    final bool fullyReturned = SettlementService.isFullyReturned(
-      doc,
-      summary.returnedCents,
-    );
-    // 其余会把「未收」算成负数的残角（如先全额收款、再退一部分货）⇒ 按 0 显示（止血）。
-    // ⚠️ 这**不是**口径修复：那笔退款该不该露出，是 #38 第二步的裁定对象。
-    final int unsettledShown = widget.settlements.unsettledForDisplayCentsOf(
-      widget.documentId,
-    );
-    // F3（D1 甲）：**货全退 ≠ 钱退完**。退货单可以先建、退款后补 ——
-    // 全退时要把"还欠多少退款"明说出来，不能只写「已全部退清」。
-    final int refundedCents = widget.settlements.refundedAgainstCentsOf(
-      widget.documentId,
-    );
-    final int pendingRefund = fullyReturned
-        ? (summary.returnedCents - refundedCents).clamp(
-            0,
-            summary.returnedCents,
-          )
-        : 0;
+    final int unsettled = widget.settlements.cashToSettleOf(summary.document);
+    final bool fullyReturned = _allGoodsReturned;
+    final int unsettledShown = unsettled < 0 ? 0 : unsettled;
+    final int pendingRefund = unsettled < 0 ? -unsettled : 0;
     final bool isCancelled = doc.status == DocStatus.cancelled;
     final bool isMoneyDoc =
         doc.docType == DocType.receipt || doc.docType == DocType.payment;
@@ -524,8 +507,8 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
                 big: true,
               ),
             // §审查 BUG-05：已作废的单不显示「未收」——避免对着废单收款的诱导
-            if (!isMoneyDoc && !isCancelled)
-              if (fullyReturned)
+            if (!isMoneyDoc && (!isCancelled || pendingRefund > 0))
+              if (fullyReturned && unsettled <= 0)
                 // #38 甲 + F3（D1 甲）：全退之后没有「还要收 / 要欠」可言；
                 // 但**钱没退完时必须说出来** —— 只写「已全部退清」会让用户以为完事了。
                 pendingRefund > 0
@@ -609,9 +592,7 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
   Widget _actionRow(ThemeData theme, DocumentSummary summary) {
     final Document doc = summary.document;
     final bool? inbound = SettlementService.isInbound(doc.docType);
-    final int unsettled = widget.settlements.unsettledCentsOf(
-      widget.documentId,
-    );
+    final int unsettled = widget.settlements.cashToSettleOf(summary.document);
     final bool isDelivery = doc.docType == DocType.delivery;
 
     // #39（2026-10-14）：**全退之后不该再有「退货」入口** —— 否则可以再点一次、
@@ -619,10 +600,7 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
     // 「退货」不会 cancel 原单 ⇒ 必须显式判。
     // ⚠️ 判据**只此一处定义**（`SettlementService.isFullyReturned`）—— 上面的
     // 「未收」行（#38 甲）用的是同一个函数，两处各写一份必然漂移。
-    final bool fullyReturned = SettlementService.isFullyReturned(
-      doc,
-      summary.returnedCents,
-    );
+    final bool fullyReturned = _allGoodsReturned;
 
     final List<Widget> children = <Widget>[];
 
@@ -681,7 +659,9 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
           unsettled > 0
               ? '这张退货单还有 ¥${Money.formatGrouped(unsettled)} 没退 —— '
                     '点上面的按钮，钱从哪个账户出去就在这里选。'
-              : '这张退货单的钱已经退清了。',
+              : doc.paidAmount >= doc.totalAmount
+              ? '这张退货单的钱已经退清了。'
+              : '退货已冲减往来，本单当前没有可退的现金。',
           style: TextStyle(
             height: 1.6,
             color: theme.textTheme.bodySmall?.color,

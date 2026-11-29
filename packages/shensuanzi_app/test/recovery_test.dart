@@ -44,7 +44,11 @@ void main() {
   /// 造一个有 [docs] 张单据的库；返回路径。
   /// [schemaVersion] 默认跟随**当前版本** —— 写死数字的话，每次升 schema
   /// 都会让一批无关用例红一次（v7 就踩了）。
-  String makeDb(String path, {int docs = 3, int schemaVersion = Schema.version}) {
+  String makeDb(
+    String path, {
+    int docs = 3,
+    int schemaVersion = Schema.version,
+  }) {
     final Db db = Db.open(path);
     for (int i = 0; i < docs; i++) {
       final int at = DateTime(2026, 10, 20 + i, 10).millisecondsSinceEpoch;
@@ -196,7 +200,10 @@ void main() {
     test('全部列出来，按时间倒序，state 一律 unchecked', () {
       makeDb(databasePath, docs: 2);
       final String older = makeBackup(time: DateTime(2026, 11, 15, 9));
-      final String newer = makeBackup(time: DateTime(2026, 11, 17, 9), manual: true);
+      final String newer = makeBackup(
+        time: DateTime(2026, 11, 17, 9),
+        manual: true,
+      );
 
       final List<RecoveryCandidate> listed = listRecoveryCandidates(
         dataDirectory: dataDir.path,
@@ -243,8 +250,9 @@ void main() {
 
     test('清单里也能看见 `.before-vN`（来源标对）', () {
       makeDb(databasePath, docs: 1);
-      File(p.join(dataDir.path, 'shensuanzi.db.before-v7'))
-          .writeAsBytesSync(File(databasePath).readAsBytesSync());
+      File(
+        p.join(dataDir.path, 'shensuanzi.db.before-v7'),
+      ).writeAsBytesSync(File(databasePath).readAsBytesSync());
 
       final List<RecoveryCandidate> listed = listRecoveryCandidates(
         dataDirectory: dataDir.path,
@@ -324,14 +332,18 @@ void main() {
       );
       expect(result.ok, isTrue, reason: result.message);
 
-      expect(
-        File('$databasePath-wal').existsSync(),
-        isFalse,
-        reason: '旧的 -wal 留在原地 ⇒ 新库一打开就被旧库的 WAL 覆盖，比不恢复更糟',
-      );
-      expect(File('$databasePath-shm').existsSync(), isFalse);
-      expect(File('${result.archivedPath!}-wal').existsSync(), isTrue);
-      expect(File('${result.archivedPath!}-shm').existsSync(), isTrue);
+      // 正常打开备份做验收时 SQLite 可以创建新 sidecar。旧的两个文件必须逐字节留存。
+      for (final suffix in ['wal', 'shm']) {
+        final oldBytes = 'stale $suffix'.codeUnits;
+        expect(
+          File('${result.archivedPath!}-$suffix').readAsBytesSync(),
+          oldBytes,
+        );
+        final active = File('$databasePath-$suffix');
+        if (active.existsSync()) {
+          expect(active.readAsBytesSync(), isNot(equals(oldBytes)));
+        }
+      }
     });
 
     test('原来就没有库文件（「库不见了」场景）⇒ 不产生留存文件', () async {
@@ -432,10 +444,7 @@ void main() {
         );
       }
       // 「不会删」这句话要能验：内容一个字节都没少
-      expect(
-        File(result.archivedPath!).readAsStringSync(),
-        '这不是一个数据库' * 100,
-      );
+      expect(File(result.archivedPath!).readAsStringSync(), '这不是一个数据库' * 100);
     });
 
     test('库文件本来就不存在 ⇒ 也算成功，只是没有可留档的', () {
@@ -530,10 +539,7 @@ void main() {
   //     而且「体检通过、后续失败」也给了 null ⇒ 界面说「还没检查」。
   group('失败收尾（评审 P1 / P2）', () {
     test('文案：只有真的没留下东西，才允许说「数据没有动过」', () {
-      expect(
-        restoreFailureText('出错了', const <String>[]),
-        contains('数据没有动过'),
-      );
+      expect(restoreFailureText('出错了', const <String>[]), contains('数据没有动过'));
       final String dirty = restoreFailureText('出错了', <String>[
         'C:/数据/shensuanzi.db.broken-20261118-200000',
         'C:/数据/shensuanzi.db.restoring',
@@ -547,64 +553,65 @@ void main() {
       expect(dirty, contains('shensuanzi.db.restoring'));
     });
 
-    test('体检通过、复制失败 ⇒ 原库完好、残留如实列出、结论带回（含来源与时间）', () async {
-      makeDb(databasePath, docs: 5);
-      final String backup = makeBackup(time: DateTime(2026, 10, 27, 9, 5));
+    test(
+      '体检通过、复制失败 ⇒ 原库完好、残留如实列出、结论带回（含来源与时间）',
+      () async {
+        makeDb(databasePath, docs: 5);
+        final String backup = makeBackup(time: DateTime(2026, 10, 27, 9, 5));
 
-      // 让「删掉旧的半成品」失败：用一个打开的句柄压在 `<db>.restoring` 上。
-      // Windows 上 Dart 的文件句柄不带 FILE_SHARE_DELETE ⇒ `deleteSync` 抛
-      // sharing violation，于是半成品删不掉、原库也改不回名字。
-      final RandomAccessFile locked = File(
-        '$databasePath.restoring',
-      ).openSync(mode: FileMode.write);
-      addTearDown(locked.closeSync);
+        // 让「删掉旧的半成品」失败：用一个打开的句柄压在 `<db>.restoring` 上。
+        // Windows 上 Dart 的文件句柄不带 FILE_SHARE_DELETE ⇒ `deleteSync` 抛
+        // sharing violation，于是半成品删不掉、原库也改不回名字。
+        final RandomAccessFile locked = File(
+          '$databasePath.restoring',
+        ).openSync(mode: FileMode.write);
+        addTearDown(locked.closeSync);
 
-      final RecoveryRestoreResult result = await restoreFromCandidate(
-        candidatePath: backup,
-        databasePath: databasePath,
-        currentSchemaVersion: Schema.version,
-        // 手动备份 + 明确的时间：回写时必须**照抄**这两项（评审 P2）
-        source: RecoverySource.manualBackup,
-        time: DateTime(2026, 10, 27, 9, 5),
-      );
+        final RecoveryRestoreResult result = await restoreFromCandidate(
+          candidatePath: backup,
+          databasePath: databasePath,
+          currentSchemaVersion: Schema.version,
+          // 手动备份 + 明确的时间：回写时必须**照抄**这两项（评审 P2）
+          source: RecoverySource.manualBackup,
+          time: DateTime(2026, 10, 27, 9, 5),
+        );
 
-      expect(result.ok, isFalse);
-      expect(
-        result.message,
-        isNot(contains('数据没有动过')),
-        reason: '半成品 `<db>.restoring` 还占着名字 —— 说「没有动过」就是撒谎（P1）',
-      );
-      expect(result.message, contains('.restoring'), reason: '要告诉用户残留的是哪个文件');
+        expect(result.ok, isFalse);
+        expect(
+          result.message,
+          isNot(contains('数据没有动过')),
+          reason: '半成品 `<db>.restoring` 还占着名字 —— 说「没有动过」就是撒谎（P1）',
+        );
+        expect(result.message, contains('.restoring'), reason: '要告诉用户残留的是哪个文件');
 
-      // 原库回到原位、一个字节没少（回滚成功的那部分必须真的成功）
-      final Db db = Db.open(databasePath);
-      final int docs =
-          db.raw
-                  .select(
-                    'SELECT COUNT(*) FROM documents WHERE ref_doc_id IS NULL',
-                  )
-                  .first
-                  .values
-                  .first!
-              as int;
-      db.close();
-      expect(docs, 5);
-      expect(
-        dataDir.listSync().where(
-          (FileSystemEntity e) => p.basename(e.path).contains('broken'),
-        ),
-        isEmpty,
-        reason: '原库已经改回原名，`.broken-*` 不该留下',
-      );
+        // 原库回到原位、一个字节没少（回滚成功的那部分必须真的成功）
+        final Db db = Db.open(databasePath);
+        final int docs =
+            db.raw
+                    .select(
+                      'SELECT COUNT(*) FROM documents WHERE ref_doc_id IS NULL',
+                    )
+                    .first
+                    .values
+                    .first!
+                as int;
+        db.close();
+        expect(docs, 5);
+        expect(
+          dataDir.listSync().where(
+            (FileSystemEntity e) => p.basename(e.path).contains('broken'),
+          ),
+          isEmpty,
+          reason: '原库已经改回原名，`.broken-*` 不该留下',
+        );
 
-      // P2：体检是过的 ⇒ 结论带回、且**元数据照抄调用方**
-      expect(result.checked, isNotNull, reason: '做过体检就要带回结论，界面才能还它按钮');
-      expect(result.checked!.usable, isTrue);
-      expect(result.checked!.source, RecoverySource.manualBackup);
-      expect(
-        result.checked!.time,
-        DateTime(2026, 10, 27, 9, 5),
-      );
-    }, skip: Platform.isWindows ? null : 'Windows 才锁得住文件（Linux 允许删已打开的文件）');
+        // P2：体检是过的 ⇒ 结论带回、且**元数据照抄调用方**
+        expect(result.checked, isNotNull, reason: '做过体检就要带回结论，界面才能还它按钮');
+        expect(result.checked!.usable, isTrue);
+        expect(result.checked!.source, RecoverySource.manualBackup);
+        expect(result.checked!.time, DateTime(2026, 10, 27, 9, 5));
+      },
+      skip: Platform.isWindows ? null : 'Windows 才锁得住文件（Linux 允许删已打开的文件）',
+    );
   });
 }

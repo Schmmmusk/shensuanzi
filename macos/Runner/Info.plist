@@ -26,6 +26,8 @@
 	<string>$(PRODUCT_COPYRIGHT)</string>
 	<key>NSMainNibFile</key>
 	<string>MainMenu</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>允许已配对的移动终端在局域网内同步单据和库存。</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>

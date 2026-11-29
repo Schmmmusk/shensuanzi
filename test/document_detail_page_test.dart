@@ -102,6 +102,126 @@ void main() {
     ),
   );
 
+  testWidgets('赊销全退与零金额剩余商品', (tester) async {
+    const now = 1700000000000;
+    final eng = RuleEngine(db),
+        q = QueryDao(db),
+        ret = ReturnService(engine: eng, queries: q);
+    ProductDao(db).insert(
+      const Product(
+        id: 'gift',
+        code: 'PQA2',
+        name: '样本乙',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    final saved = SaleService(engine: eng, queries: q).create(
+      SaleDraft(
+        partyId: 'pt1',
+        date: '2026-09-28',
+        lines: [
+          SaleLineDraft(
+            productId: 'p1',
+            productName: '样本甲',
+            quantity: '2',
+            unitPrice: '5',
+          ),
+          SaleLineDraft(
+            productId: 'gift',
+            productName: '样本乙',
+            quantity: '1',
+            unitPrice: '0',
+          ),
+        ],
+      ),
+      now: now,
+    );
+    final sale = dao.listDocuments().single.document;
+    expect(saved.docNo, sale.docNo);
+    final outcome = eng.dispatch(
+      document: Document(
+        id: 'ret-fixture',
+        docNo: '',
+        docType: DocType.saleReturn,
+        status: DocStatus.confirmed,
+        partyId: 'pt1',
+        refDocId: sale.id,
+        totalAmount: 1000,
+        occurredAt: now + 1,
+        createdAt: now + 1,
+        updatedAt: now + 1,
+      ),
+      lines: [
+        DocumentLine.create(
+          documentId: 'ret-fixture',
+          productId: 'p1',
+          quantity: 2,
+          unitPrice: 500,
+        ),
+      ],
+      now: now + 1,
+    );
+    expect(outcome.applied, isTrue);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DocumentDetailPage(
+          documentId: sale.id,
+          settlements: settlements,
+          products: ProductService(db),
+          returnService: ret,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final missing = find.byKey(const Key('return-button')).evaluate().isEmpty;
+    final remaining = ret
+        .quotasFor(refDocId: sale.id, returnType: DocType.saleReturn)['gift']!
+        .remainingQuantity;
+    final shown = find.text('还欠客户退款').evaluate().isNotEmpty;
+    expect(remaining, 1);
+    expect(missing, false);
+    expect(shown, false);
+    expect(q.partyBalanceOf('pt1'), 0);
+    final gift = ret.quotasFor(
+      refDocId: sale.id,
+      returnType: DocType.saleReturn,
+    )['gift']!;
+    ret.create(
+      ReturnDraft(
+        refDocId: sale.id,
+        originalDocType: DocType.sale,
+        partyId: 'pt1',
+        partyName: '客户',
+        lines: [
+          ReturnLineDraft(
+            productId: gift.productId,
+            productName: gift.productName,
+            quantity: '1',
+            amount: '0',
+            originalQuantity: 1,
+            originalAmountCents: 0,
+          ),
+        ],
+      ),
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DocumentDetailPage(
+          documentId: sale.id,
+          settlements: settlements,
+          products: ProductService(db),
+          returnService: ret,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('return-button')), findsNothing);
+    expect(find.text('还欠客户退款'), findsNothing);
+    expect(q.stockByProduct()['gift'], 0);
+  });
+
   testWidgets('显示单号 / 对方 / 金额 / 状态 / 明细；赊账单给 [收款] 按钮', (
     WidgetTester tester,
   ) async {
@@ -264,7 +384,7 @@ void main() {
 
   /// 直接走引擎造一张**赊销**：2 × ¥5.00 = ¥10.00（不收钱 ⇒ 未收 = 全额）。
   /// 再对它退 1 × ¥4.00（部分退货）——**原单不作废**（作废只发生在拒收）。
-  ({String saleId, String retId}) partialReturn() {
+  ({String saleId, String retId}) partialReturn({bool paid = false}) {
     final RuleEngine engine = RuleEngine(db);
     Document mk(String id, DocType type, int total, {String? ref}) => Document(
       id: id,
@@ -290,6 +410,9 @@ void main() {
           unitPrice: 500,
         ),
       ],
+      immediatePayments: paid
+          ? const [PaymentEntry(accountId: 'a1', amount: 1000)]
+          : [],
       now: 1700000000000,
     );
 
@@ -310,7 +433,7 @@ void main() {
   }
 
   /// 送货（在途）→ **客户拒收**（整单退回）⇒ 引擎把原送货单置 `cancelled`。
-  String rejectedDelivery() {
+  String rejectedDelivery({int prepaid = 0}) {
     final RuleEngine engine = RuleEngine(db);
     Document mk(String id, DocType type, int total, {String? ref}) => Document(
       id: id,
@@ -336,6 +459,9 @@ void main() {
           unitPrice: 500,
         ),
       ],
+      immediatePayments: prepaid > 0
+          ? [PaymentEntry(accountId: 'a1', amount: prepaid)]
+          : [],
       now: 1700000000000,
     );
     final Document reject = mk(
@@ -358,6 +484,14 @@ void main() {
     );
     return delivery.id;
   }
+
+  testWidgets('已预付的送货单全拒收，显示实际尚欠退款', (tester) async {
+    final delivery = rejectedDelivery(prepaid: 400);
+    await tester.pumpWidget(page(delivery));
+    await tester.pumpAndSettle();
+    expect(find.text('还欠客户退款'), findsOneWidget);
+    expect(find.text('¥4.00'), findsWidgets);
+  });
 
   testWidgets('退货记录：部分退货后详情页能看到那笔退货（§审查 2026-10-05）', (
     WidgetTester tester,
@@ -385,12 +519,19 @@ void main() {
     expect(find.textContaining('客户拒收'), findsNothing);
   });
 
+  testWidgets('赊销退货只冲减欠款，退货单无现金退款入口', (tester) async {
+    final fixture = partialReturn();
+    await tester.pumpWidget(page(fixture.retId));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('refund-button')), findsNothing);
+    expect(find.textContaining('当前没有可退的现金'), findsOneWidget);
+  });
   testWidgets('退货单：显示「未退款」+ [退款给客户] 入口（2026-10-07，reply.md §2）', (
     WidgetTester tester,
   ) async {
     // 挂账退货（`partialReturn` 造的 `th-1` 没有立即退款）⇒ 该退 ¥4.00 还没退。
     // 从前这里只有一句「退货单不用收付款」，客户的钱没有出口。
-    final ({String saleId, String retId}) fixture = partialReturn();
+    final ({String saleId, String retId}) fixture = partialReturn(paid: true);
     await tester.pumpWidget(page(fixture.retId));
     await tester.pumpAndSettle();
 

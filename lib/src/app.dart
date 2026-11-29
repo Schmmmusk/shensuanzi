@@ -1329,16 +1329,10 @@ class _ShensuanziAppState extends State<ShensuanziApp>
       }
       final BackupService backup =
           widget.backup ??
-          BackupService(
-            dataDirectory: location.directory,
-            // 2026-10-22：用户可指定备份位置（默认仍 = 数据目录的兄弟目录）
-            backupDirectory:
-                _config.backupDirectory ?? location.backupDirectory,
-            schemaVersion: schemaVersion,
-            // #43：备份失败的原始异常进日志（界面只显示分类文案 —— 与
-            // ExportService.onFailure 同款）
-            onFailure: (Object error, StackTrace stack) =>
-                _log.crash(error, stack, label: '备份失败'),
+          _backupFor(
+            location,
+            _config.backupDirectory ?? location.backupDirectory,
+            schemaVersion,
           );
       final ExportService exports = ExportService(
         exportDirectory: location.exportDirectory,
@@ -1751,6 +1745,14 @@ class _ShensuanziAppState extends State<ShensuanziApp>
     }
   }
 
+  BackupService _backupFor(DataLocation location, String target, int version) =>
+      BackupService(
+        dataDirectory: location.directory,
+        backupDirectory: target,
+        schemaVersion: version,
+        onFailure: (error, stack) => _log.crash(error, stack, label: '备份失败'),
+      );
+
   /// **更改备份位置**（2026-10-22，用户实测反馈：备份目录不可写 ⇒ 死局）。
   ///
   /// 不搬数据、只改配置：备份是「数据目录的兄弟目录」的默认规则之外，
@@ -1761,7 +1763,15 @@ class _ShensuanziAppState extends State<ShensuanziApp>
     final String target = p.normalize(picked);
     final AppConfig updated = _config.copyWith(backupDirectory: target);
     _configStore.save(updated);
-    setState(() => _config = updated);
+    final location = _location;
+    setState(() {
+      _config = updated;
+      if (location != null && _backup != null) {
+        _backup = _backupFor(location, target, _schemaVersion);
+        _backupError = null;
+      }
+    });
+    _refreshBackupStatus();
     _toast('备份位置已改为 $target。下次备份就放在这里。');
   }
 
@@ -1986,8 +1996,10 @@ class _ShensuanziAppState extends State<ShensuanziApp>
         db: db,
         hasContent: _hasDocuments,
       );
-      _noteBackupOutcome(outcome);
-      _refreshBackupStatus();
+      if (mounted && identical(backup, _backup)) {
+        _noteBackupOutcome(outcome);
+        _refreshBackupStatus();
+      }
     } finally {
       _backupHintTimer?.cancel();
       if (mounted && _backingUp) setState(() => _backingUp = false);
@@ -2110,9 +2122,7 @@ class _ShensuanziAppState extends State<ShensuanziApp>
   Future<SnapshotProblem?> _snapshotForExport({
     required String source,
     required String target,
-  }) => Isolate.run(
-    () => snapshotDatabaseTo(source: source, target: target),
-  );
+  }) => Isolate.run(() => snapshotDatabaseTo(source: source, target: target));
 
   /// 快照出不来 ⇒ **不分享**，并把「原来的数据没被动过」说清楚。
   ///
@@ -2163,9 +2173,10 @@ class _ShensuanziAppState extends State<ShensuanziApp>
       return const BackupOutcome.failure('数据文件还没打开，暂时不能备份');
     }
     final BackupOutcome outcome = await backup.backupNow(db: db);
-    _noteBackupOutcome(outcome);
-    // 成功/失败都要重读：失败可能是目录不可写，橙卡得如实反映
-    _refreshBackupStatus();
+    if (mounted && identical(backup, _backup)) {
+      _noteBackupOutcome(outcome);
+      _refreshBackupStatus();
+    }
     return outcome;
   }
 

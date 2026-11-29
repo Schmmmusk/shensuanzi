@@ -88,9 +88,14 @@ class SyncServer {
   /// [now] = 主机当前时间（毫秒）。**必须由调用方传入**，不在内部取 ——
   /// 这样单测可复现，也让「主机时钟为准」成为显式约定。
   List<SyncResponse> push(List<SyncOperation> operations, {required int now}) {
-    final List<SyncResponse> responses = <SyncResponse>[
-      for (final SyncOperation op in operations) handle(op, now: now),
-    ];
+    final responses = <SyncResponse>[];
+    final conflicts = <(String, String), SyncResponse>{};
+    for (final op in operations) {
+      final key = (op.entity, op.entityId);
+      final response = conflicts[key] ?? handle(op, now: now);
+      responses.add(response.forOperation(op.operationId));
+      if (response.status == SyncStatus.conflict) conflicts[key] = response;
+    }
     // #40⑤：只有**真的写进去了**才通知界面刷新
     final int applied = responses
         .where((SyncResponse r) => r.status == SyncStatus.applied)
@@ -490,7 +495,8 @@ class SyncServer {
       if (_exists(op.entity, op.entityId)) {
         // 已存在还带期初 = 客户端 bug（期初只在建档路径处理，静默丢弃
         // 会让用户以为记了库存）⇒ 按协议违反处理。
-        if (openingQuantity != null) {
+        if (openingQuantity != null &&
+            !_hasRecordedOpening(op, openingQuantity)) {
           return _malformedRequest(
             op,
             '重复建档带期初',
@@ -525,9 +531,22 @@ class SyncServer {
   ///   diff（`_actualFromLines` 的既有语义）⇒ 客户端镜像滞后不影响正确性；
   /// - **必须已在事务内调用** —— 与建档原子（裁定①）。
   /// - 失败（商品侧约束等）⇒ 抛出 ⇒ 外层事务整体回滚 + `handle` 兜底分类。
+  // 旧版用了随机单据 ID；仅认可同一建档时刻、同一商品的一行建档期初。
+  bool _hasRecordedOpening(SyncOperation op, int quantity) => _raw.select(
+    "SELECT 1 FROM document_lines l JOIN documents d ON d.id = l.document_id "
+    "JOIN products p ON p.id = l.product_id WHERE p.id = ? AND l.quantity = ? "
+    "AND d.doc_type = 'stocktake' AND d.remark = '建档期初' "
+    "AND (d.id = ? OR (d.id NOT LIKE 'opening-%' AND d.created_at = p.created_at)) "
+    "AND (SELECT COUNT(*) FROM document_lines other WHERE other.document_id = d.id) = 1 LIMIT 1",
+    [op.entityId, quantity, _openingDocId(op)],
+  ).isNotEmpty;
+
+  String _openingDocId(SyncOperation op) =>
+      'opening-${op.operationId ?? op.entityId}';
+
   void _dispatchOpeningStock(SyncOperation op, int openingQuantity, int now) {
     final Document document = Document(
-      id: newId(),
+      id: _openingDocId(op),
       // 占位号：`RuleEngine._prepare` 会换成正式单号（PD 前缀，与桌面期初同款）
       docNo: '${Document.pendingDocNoPrefix}${op.entityId}',
       docType: DocType.stocktake,
@@ -818,6 +837,8 @@ class SyncServer {
     String accountsSince = '',
     int limit = defaultPullLimit,
     int? docUpdatedSince,
+    String? docUpdates,
+    int? updatedThrough,
   }) {
     final Map<String, List<Map<String, Object?>>> entities =
         <String, List<Map<String, Object?>>>{};
@@ -885,7 +906,56 @@ class SyncServer {
     // （客户端按 id 幂等 upsert，两条路径都对同一行说同一件事）。
     final List<Map<String, Object?>> pageDocs = entities[Schema.documents]!;
     bool windowTruncated = false;
-    if (docUpdatedSince != null) {
+    String? completedWindow;
+    if (docUpdates != null) {
+      // 固定一轮的主机时间上界。同毫秒以 ID 分页；游标和镜像在同一事务落盘。
+      final through = updatedThrough ?? DateTime.now().millisecondsSinceEpoch;
+      if (docUpdates.startsWith('done/')) {
+        completedWindow = docUpdates.substring(5);
+        int.parse(completedWindow);
+      } else {
+        int upper = through;
+        SyncCursor after;
+        if (docUpdates == 'start' || docUpdates.startsWith('complete/')) {
+          int floor = docUpdatedSince ?? 0;
+          if (docUpdates.startsWith('complete/')) {
+            final previous =
+                int.parse(docUpdates.substring(9)) -
+                const Duration(days: 1).inMilliseconds;
+            if (docUpdatedSince == null || previous < floor) floor = previous;
+          }
+          after = SyncCursor(floor, '');
+        } else {
+          final split = docUpdates.indexOf('/');
+          if (split < 1) throw const FormatException('单据更新游标无效');
+          upper = int.parse(docUpdates.substring(0, split));
+          after = SyncCursor.parse(docUpdates.substring(split + 1));
+        }
+        final changes = _select(
+          'SELECT * FROM documents WHERE (updated_at,id) > (?,?) AND updated_at <= ? '
+          'ORDER BY updated_at,id LIMIT ?',
+          [after.stamp, after.id, upper, limit + 1],
+        );
+        final batch = changes.take(limit);
+        final included = {for (final row in pageDocs) row['id']};
+        final fresh = [
+          for (final row in batch)
+            if (included.add(row['id'])) row,
+        ];
+        pageDocs.addAll(fresh);
+        entities[Schema.documentLines]!.addAll(
+          _linesOf([for (final row in fresh) row['id'] as String]),
+        );
+        if (changes.length > limit) {
+          hasMore = true;
+          final last = changes[limit - 1];
+          next[SyncCursorKeys.docUpdates] =
+              '$upper/${SyncCursor(last['updated_at'] as int, last['id'] as String).wire}';
+        } else {
+          completedWindow = '$upper';
+        }
+      }
+    } else if (docUpdatedSince != null) {
       final Set<String> mainIds = <String>{
         for (final Map<String, Object?> doc in pageDocs) doc['id']! as String,
       };
@@ -916,6 +986,7 @@ class SyncServer {
       ];
       // 上限内合并：主分页优先，窗口行补在后面（超出的留给下一轮同步）
       final int room = limit - pageDocs.length;
+      windowTruncated |= fresh.length > room;
       if (room > 0 && fresh.isNotEmpty) {
         final int take = fresh.length <= room ? fresh.length : room;
         final List<Map<String, Object?>> added = fresh.sublist(0, take);
@@ -955,6 +1026,10 @@ class SyncServer {
       accountsSince,
     );
 
+    if (completedWindow != null) {
+      next[SyncCursorKeys.docUpdates] =
+          '${hasMore ? "done" : "complete"}/$completedWindow';
+    }
     return SyncPullResult(
       entities: entities,
       nextCursors: next,

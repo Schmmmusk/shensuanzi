@@ -2088,51 +2088,37 @@ void main() {
     // ⚠️ 本条现在是 **skip**：修法要动同步协议（给窗口回一个「本轮最旧那条」的下界，
     // 客户端据此回填），属于 `docs/sync_protocol.md` 层面的变更 ——
     // 按项目纪律先裁定再动手，因此只留证据，不让门禁变红。
-    test('（待裁定 #55）窗口里被让位的那条，后续多轮仍然补不回来', () {
-      final String p = syncProduct(code: 'P955');
-      final String party = syncParty();
-      syncPurchase(p, party, 1, 100);
-      syncPurchase(p, party, 1, 200);
-      syncPurchase(p, party, 1, 300);
-
-      final SyncPullResult first = server.pull();
-      final List<Map<String, Object?>> docs = first.entities['documents']!;
-      final List<String> ids = <String>[
-        for (final Map<String, Object?> d in docs) d['id']! as String,
-      ];
-      final int base = docs.first['updated_at']! as int;
-      for (int i = 0; i < ids.length; i++) {
-        db.raw.execute(
-          'UPDATE documents SET updated_at = ? WHERE id = ?',
-          <Object?>[base + 1000 * (i + 1), ids[i]],
-        );
+    test('历史单据同毫秒更新，续页使用独立游标，最后一页完整', () {
+      final product = syncProduct(code: 'P955'), party = syncParty();
+      for (var i = 0; i < 5; i++) {
+        syncPurchase(product, party, 1, 100);
       }
-
-      // 连拉 5 轮：每轮都「从 0 开窗」（= 保守地假设客户端仍覆盖整段离线期）
-      final Set<String> seen = <String>{};
-      for (int round = 0; round < 5; round++) {
-        final SyncPullResult page = server.pull(
-          stockSince: first.nextCursors[SyncCursorKeys.stock]!,
-          moneySince: first.nextCursors[SyncCursorKeys.money]!,
-          partySince: first.nextCursors[SyncCursorKeys.party]!,
-          settleSince: first.nextCursors[SyncCursorKeys.settle]!,
-          docSince: first.nextCursors[SyncCursorKeys.doc]!,
-          productsSince: first.nextCursors[SyncCursorKeys.products]!,
-          partiesSince: first.nextCursors[SyncCursorKeys.parties]!,
-          accountsSince: first.nextCursors[SyncCursorKeys.accounts]!,
-          docUpdatedSince: 0,
+      final baseline = server.pull();
+      final docs = baseline.entities[Schema.documents]!;
+      final stamp = (docs.last['created_at'] as int) + 100;
+      db.raw.execute('UPDATE documents SET updated_at=?', [stamp]);
+      String cursor = 'start';
+      final ids = <String>[];
+      for (var i = 0; i < 3; i++) {
+        final page = server.pull(
+          stockSince: baseline.nextCursors[SyncCursorKeys.stock]!,
+          partySince: baseline.nextCursors[SyncCursorKeys.party]!,
+          docSince: baseline.nextCursors[SyncCursorKeys.doc]!,
           limit: 2,
+          docUpdatedSince: stamp - 1,
+          docUpdates: cursor,
+          updatedThrough: stamp,
         );
-        for (final Map<String, Object?> d in page.entities['documents']!) {
-          seen.add(d['id']! as String);
-        }
+        ids.addAll(
+          page.entities[Schema.documents]!.map((d) => d['id'] as String),
+        );
+        expect(page.docWindowTruncated, isFalse);
+        expect(page.hasMore, i < 2);
+        cursor = page.nextCursors[SyncCursorKeys.docUpdates]!;
       }
-      expect(
-        seen,
-        contains(ids[0]),
-        reason: '#55：最旧那条在 5 轮之后仍然没来过 —— 窗口没有「接着上次」的信息',
-      );
-    }, skip: '待裁定（#55）：修它要动 sync_protocol（窗口回一个下界游标）或客户端回填');
+      expect(ids, unorderedEquals(docs.map((d) => d['id'])));
+      expect(cursor, 'complete/$stamp');
+    });
   });
 
   // ============================================================ JSON 契约

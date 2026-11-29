@@ -7,6 +7,8 @@
 /// 否则「存了游标但没应用行」会**静默丢数据**（R-14 §4.3）。
 library;
 
+import 'dart:convert';
+
 import 'package:sqlite3/sqlite3.dart';
 
 import '../../sqlite_local.dart';
@@ -14,6 +16,7 @@ import '../db/database.dart';
 import '../db/read_failures.dart';
 import '../db/schema.dart';
 import '../models/sync_queue_entry.dart';
+import '../models/document.dart';
 
 /// 拉取游标（`docs/data_model.md` §4.3，R-14 方案 A）。
 ///
@@ -100,12 +103,15 @@ class SyncQueueDao {
     bool ignoreBackoff = false,
   }) => decodeRows(
     _raw.select(
-      'SELECT * FROM ${Schema.syncQueue} '
-      "WHERE status = '${SyncQueueStatus.pending.wire}' "
+      'SELECT q.* FROM ${Schema.syncQueue} q '
+      "WHERE q.status = '${SyncQueueStatus.pending.wire}' "
+      'AND NOT EXISTS (SELECT 1 FROM ${Schema.syncQueue} earlier '
+      'WHERE earlier.entity_id = q.entity_id AND earlier.discarded = 0 '
+      "AND earlier.status != 'sent' AND (earlier.created_at, earlier.rowid) < (q.created_at, q.rowid)) "
       // v8（§AR #56）：用户放弃过的条目**永不**再自动推送
       'AND discarded = 0 '
       '${ignoreBackoff ? '' : 'AND next_retry_at <= ? '}'
-      'ORDER BY created_at, id LIMIT ?',
+      'ORDER BY q.created_at, q.rowid LIMIT ?',
       ignoreBackoff ? <Object?>[limit] : <Object?>[now, limit],
     ),
     SyncQueueEntry.fromRow,
@@ -298,6 +304,38 @@ class SyncQueueDao {
     'last_error = ?, reason_code = NULL, next_retry_at = 0 WHERE id = ?',
     <Object?>[SyncQueueStatus.failed.wire, reason, id],
   );
+
+  List<SyncQueueEntry> pendingEdits(
+    String entity,
+    String entityId,
+  ) => decodeRows(
+    _raw.select(
+      "SELECT * FROM sync_queue WHERE entity = ? AND entity_id = ? "
+      "AND status = 'pending' AND operation IN ('updateMasterData','deleteMasterData') "
+      "ORDER BY created_at,rowid",
+      [entity, entityId],
+    ),
+    SyncQueueEntry.fromRow,
+    table: Schema.syncQueue,
+    failures: db.readFailures,
+  );
+
+  void rebaseEdit(String id, int baseVersion, Map<String, Object?> fields) =>
+      _raw.execute(
+        'UPDATE sync_queue SET base_version=?, payload=?, retry_count=0, '
+        'next_retry_at=0, last_error=NULL, reason_code=NULL WHERE id=?',
+        [baseVersion, jsonEncode(fields), id],
+      );
+
+  int clearPreviouslyMirroredDocuments() {
+    _raw.execute(
+      "DELETE FROM sync_queue WHERE entity = 'documents' AND operation = 'createDocument' AND status = 'sent' "
+      "AND EXISTS (SELECT 1 FROM documents d WHERE d.id = sync_queue.entity_id "
+      "AND d.doc_no != '' AND d.doc_no NOT LIKE ?)",
+      ['${Document.pendingDocNoPrefix}%'],
+    );
+    return _raw.updatedRows;
+  }
 
   void delete(String id) => _raw.execute(
     'DELETE FROM ${Schema.syncQueue} WHERE id = ?',

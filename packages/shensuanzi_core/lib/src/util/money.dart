@@ -107,14 +107,23 @@ class Money {
   /// Money.divideRoundHalfUp(1, 2);     // 1    (0.5 → 1)
   /// Money.divideRoundHalfUp(-302, 3);  // -101 (远离零)
   /// ```
-  static int divideRoundHalfUp(int numerator, int denominator) {
-    if (denominator == 0) {
-      throw ArgumentError.value(denominator, 'denominator', '除数不得为 0');
-    }
-    final bool negative = (numerator < 0) != (denominator < 0);
-    final int n = numerator.abs();
-    final int d = denominator.abs();
-    final int quotient = (n * 2 + d) ~/ (d * 2);
-    return negative ? -quotient : quotient;
+  static int divideRoundHalfUp(int numerator, int denominator) =>
+      multiplyDivideRoundHalfUp(numerator, 1, denominator);
+
+  /// 中间乘积用任意精度计算，只有最终结果需要能存入 SQLite INTEGER。
+  static int multiplyDivideRoundHalfUp(
+    int amount,
+    int quantity,
+    int denominator,
+  ) {
+    if (denominator == 0) throw ArgumentError.value(denominator, 'denominator');
+    final product = BigInt.from(amount) * BigInt.from(quantity);
+    final divisor = BigInt.from(denominator).abs();
+    final rounded = (product.abs() + (divisor >> 1)) ~/ divisor;
+    final result = (product.isNegative != (denominator < 0))
+        ? -rounded
+        : rounded;
+    if (!result.isValidInt) throw RangeError('计算结果超过账本可保存的整数范围');
+    return result.toInt();
   }
 }

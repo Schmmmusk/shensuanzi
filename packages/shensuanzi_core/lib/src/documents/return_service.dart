@@ -73,6 +73,19 @@ class ReturnQuota {
   final int returnedAmountCents;
 
   int get remainingQuantity => originalQuantity - returnedQuantity;
+  int get remainingEntryQuantity {
+    final int? entries = originalEntryQuantity;
+    if (entries == null || entries <= 0) {
+      final size = entryUnit != null && entryUnit == packageUnit
+          ? packageSize
+          : null;
+      return size == null || size <= 0
+          ? remainingQuantity
+          : remainingQuantity ~/ size;
+    }
+    return remainingQuantity ~/ (originalQuantity ~/ entries);
+  }
+
   int get remainingAmountCents => originalAmountCents - returnedAmountCents;
 }
 
@@ -154,14 +167,18 @@ class ReturnService {
       for (final Product p in _productsFor(lines)) p.id: p,
     };
 
+    final grouped = <String, List<DocumentLine>>{};
+    for (final line in lines) {
+      (grouped[line.productId] ??= <DocumentLine>[]).add(line);
+    }
     return <String, ReturnQuota>{
-      for (final DocumentLine line in lines)
-        line.productId: _quotaFor(
+      for (final entry in grouped.entries)
+        entry.key: _quotaFor(
           original: original,
-          line: line,
+          lines: entry.value,
           ledger: ledger,
-          returnedAmountCents: returnedAmounts[line.productId] ?? 0,
-          product: productById[line.productId],
+          returnedAmountCents: returnedAmounts[entry.key] ?? 0,
+          product: productById[entry.key],
         ),
     };
   }
@@ -177,29 +194,56 @@ class ReturnService {
 
   ReturnQuota _quotaFor({
     required Document original,
-    required DocumentLine line,
+    required List<DocumentLine> lines,
     required StockLedgerDao ledger,
     required int returnedAmountCents,
     Product? product,
   }) {
+    final line = lines.first;
     final StockCostSnapshot returned = ledger.returnedFlow(
       refDocId: original.id,
       productId: line.productId,
       returnType: returnTypeFor(original.docType),
     );
+    final quantity = lines.fold<int>(0, (sum, l) => sum + l.quantity);
+    final amount = lines.fold<int>(0, (sum, l) => sum + l.amount);
+    int? ratioOf(DocumentLine l) {
+      final n = l.entryQuantity;
+      if (n == null || n <= 0) return null;
+      return l.quantity >= n && l.quantity % n == 0 ? l.quantity ~/ n : null;
+    }
+
+    final ratio = ratioOf(line);
+    final sameUnit = lines.every(
+      (l) => l.entryUnit == line.entryUnit && ratioOf(l) == ratio,
+    );
+    final size =
+        ratio ??
+        (line.entryUnit != null && line.entryUnit == product?.packageUnit
+            ? product?.packageSize
+            : 1) ??
+        1;
+    final useOriginalUnit =
+        sameUnit &&
+        size > 0 &&
+        (quantity - returned.quantity.abs()) % size == 0;
     return ReturnQuota(
       productId: line.productId,
       productName: product?.name ?? line.productId,
-      originalQuantity: line.quantity,
-      originalAmountCents: line.amount,
+      originalQuantity: quantity,
+      originalAmountCents: amount,
       returnedQuantity: returned.quantity.abs(),
       returnedAmountCents: returnedAmountCents,
-      entryUnit: line.entryUnit,
+      entryUnit: useOriginalUnit ? line.entryUnit : product?.unit,
       // B-4：原单行的录入数量随额度一起交给 UI —— 退货换算按它反算
-      originalEntryQuantity: line.entryQuantity,
+      originalEntryQuantity: useOriginalUnit
+          ? (ratio == null ? null : quantity ~/ ratio)
+          : quantity,
       baseUnit: product?.unit,
-      packageUnit: product?.packageUnit,
-      packageSize: product?.packageSize,
+      packageUnit: ratio != null && ratio > 1
+          ? line.entryUnit
+          : product?.packageUnit,
+      packageSize: ratio != null && ratio > 1 ? ratio : product?.packageSize,
     );
   }
 

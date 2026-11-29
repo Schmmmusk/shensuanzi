@@ -42,13 +42,14 @@ int outstandingCentsOf({
   required int totalAmount,
   required int paidAmount,
   required int returnedAmount,
+  int refundedAmount = 0,
 }) {
   if (status == DocStatus.cancelled) return 0;
   switch (docType) {
     case DocType.sale:
     case DocType.purchase:
     case DocType.delivery:
-      return totalAmount - paidAmount - returnedAmount;
+      return totalAmount - returnedAmount - (paidAmount - refundedAmount);
     case DocType.saleReturn:
     case DocType.purchaseReturn:
     case DocType.receipt:
@@ -69,4 +70,5 @@ String outstandingAmountSql({
   String doc = 'd',
   String paid = 'd.paid_amount',
   String returned = 'COALESCE(r.rsum, 0)',
-}) => '($doc.total_amount - $paid - $returned)';
+  String refunded = '0',
+}) => '($doc.total_amount - $returned - ($paid - $refunded))';

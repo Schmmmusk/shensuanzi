@@ -37,12 +37,17 @@ class CostPolicy {
     if (quantity == 0) return 0;
     final StockCostSnapshot snapshot = _stock.costSnapshotOf(productId);
     if (snapshot.quantity > 0) {
-      return Money.divideRoundHalfUp(
-        snapshot.totalCost * quantity,
+      return Money.multiplyDivideRoundHalfUp(
+        snapshot.totalCost,
+        quantity,
         snapshot.quantity,
       );
     }
-    return (_stock.lastInboundUnitCost(productId) ?? 0) * quantity;
+    return Money.multiplyDivideRoundHalfUp(
+      _stock.lastInboundUnitCost(productId) ?? 0,
+      quantity,
+      1,
+    );
   }
 
   /// **盘盈成本**（同入库口径，用当前加权均价）。[quantity] 为**正数**。
@@ -57,9 +62,13 @@ class CostPolicy {
         snapshot.totalCost,
         snapshot.quantity,
       );
-      return unit * quantity;
+      return Money.multiplyDivideRoundHalfUp(unit, quantity, 1);
     }
-    return (_stock.lastInboundUnitCost(productId) ?? 0) * quantity;
+    return Money.multiplyDivideRoundHalfUp(
+      _stock.lastInboundUnitCost(productId) ?? 0,
+      quantity,
+      1,
+    );
   }
 
   /// **退货成本** —— 原单比例**精确回退**（R-11 裁定 · 方案 A）。
@@ -114,8 +123,8 @@ class CostPolicy {
     final int priorQty = prior.quantity.abs();
     final int priorCost = prior.totalCost.abs();
 
-    final int cumulativeQty = priorQty + returnQuantity;
-    if (cumulativeQty > originalQty) {
+    if (returnQuantity > originalQty - priorQty) {
+      final cumulativeQty = BigInt.from(priorQty) + BigInt.from(returnQuantity);
       throw RuleRejection(
         // 3c-16（2026-10-24）：**不写单位** —— 规则层不知道这件商品按瓶还是按箱
         // 录的；单位化文案统一走 `ReturnLineDraft.validate`（那里有 baseUnit）。
@@ -128,8 +137,9 @@ class CostPolicy {
       );
     }
 
-    final int cumulativeShare = Money.divideRoundHalfUp(
-      originalCost * cumulativeQty,
+    final int cumulativeShare = Money.multiplyDivideRoundHalfUp(
+      originalCost,
+      priorQty + returnQuantity,
       originalQty,
     );
     final int magnitude = cumulativeShare - priorCost;

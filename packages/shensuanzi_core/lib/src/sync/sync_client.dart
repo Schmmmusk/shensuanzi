@@ -267,9 +267,18 @@ class SyncClient {
       throw SyncHttpException(response.statusCode, response.body);
     }
 
-    final Map<String, SyncResponse> receipts = SyncPushResponse.fromJson(
+    final receipts = SyncPushResponse.fromJson(
       _jsonBody(response.body),
-    ).byEntityId();
+    ).results;
+    final byOperation = {
+      for (final r in receipts)
+        if (r.operationId != null) r.operationId!: r,
+    };
+    // 旧主机只回 entity_id。due() 保证一次请求中每个实体 ID 只有一个操作。
+    final legacy = {
+      for (final r in receipts)
+        if (r.operationId == null) r.entityId: r,
+    };
 
     int sent = 0;
     int conflicts = 0;
@@ -279,7 +288,7 @@ class SyncClient {
 
     db.transaction<void>(() {
       for (final SyncQueueEntry entry in entries) {
-        final SyncResponse? receipt = receipts[entry.entityId];
+        final receipt = byOperation[entry.id] ?? legacy[entry.entityId];
         if (receipt == null) {
           _retry(entry, '主机未返回该条目的回执', now);
           retried++;
@@ -294,11 +303,27 @@ class SyncClient {
             sent++;
           case SyncStatus.conflict:
             // §四：主机赢 —— 用 server_state 覆盖本地，并删掉队列条目
-            if (receipt.serverState != null) {
-              _upsertRow(entry.entity, receipt.serverState!);
+            final state = receipt.serverState;
+            if (state != null) _upsertRow(entry.entity, state);
+            // 丢回执的编辑若已原样存在于下一版本，可确认，不会再写一次。
+            if (entry.operation == SyncOpType.updateMasterData &&
+                state != null &&
+                entry.baseVersion != null &&
+                state['sync_version'] == entry.baseVersion! + 1 &&
+                entry.payload.isNotEmpty &&
+                entry.payload.entries.every(
+                  (f) => state.containsKey(f.key) && state[f.key] == f.value,
+                )) {
+              queue.markSent(entry.id);
+              sent++;
+              break;
             }
             queue.delete(entry.id);
             conflicts++;
+            if (entry.operation == SyncOpType.updateMasterData ||
+                entry.operation == SyncOpType.deleteMasterData) {
+              conflicts += _rebaseFollowingEdits(entry, state);
+            }
           case SyncStatus.rejected:
             // P2 #7（2026-10-24，业务审查 §3.7 / `sync_protocol.md` §8.5.2）：
             // **按 `reason_code` 分类**，不再一律退避 11 次。
@@ -414,6 +439,44 @@ class SyncClient {
   Future<SyncPushReport> reconcilePending() => push(ignoreBackoff: true);
 
   /// 整批退避（传输层失败 / 非 200）
+  // 只重放后续操作真正改变、且主机仍保留其旧值的字段。旧版离线队列里
+  // 存的是完整行，因此沿提交顺序比较相邻快照，不能把整行覆盖回主机。
+  int _rebaseFollowingEdits(SyncQueueEntry failed, Map<String, Object?>? host) {
+    final predicted = {...?host};
+    var version = host?['sync_version'] as int?;
+    var previous = failed.payload;
+    var conflicts = 0;
+    for (final next in queue.pendingEdits(failed.entity, failed.entityId)) {
+      final patch = <String, Object?>{};
+      bool collision =
+          version == null || next.operation != SyncOpType.updateMasterData;
+      if (!collision) {
+        for (final field in next.payload.entries) {
+          final key = field.key;
+          if (previous.containsKey(key) && previous[key] == field.value ||
+              predicted[key] == field.value) {
+            continue;
+          }
+          if (!previous.containsKey(key) || predicted[key] != previous[key]) {
+            collision = true;
+          } else {
+            patch[key] = field.value;
+          }
+        }
+      }
+      previous = next.payload;
+      if (collision) conflicts++;
+      if (patch.isEmpty || version == null) {
+        queue.delete(next.id);
+      } else {
+        queue.rebaseEdit(next.id, version, patch);
+        predicted.addAll(patch);
+        version++;
+      }
+    }
+    return conflicts;
+  }
+
   void _retryAll(List<SyncQueueEntry> entries, String error, int now) {
     db.transaction<void>(() {
       for (final SyncQueueEntry entry in entries) {
@@ -427,12 +490,7 @@ class SyncClient {
   /// [code]（v8，§AR #24）：主机回执的机读拒绝码 —— 落库，供 UI 按码分支
   /// （如 `reference_missing` 说「引用的客户 / 商品还没同步成功」）。
   /// 传输层失败传 `null` ⇒ 清掉旧码，不拿上一次的码误导分支。
-  void _retry(
-    SyncQueueEntry entry,
-    String error,
-    int now, {
-    RejectCode? code,
-  }) {
+  void _retry(SyncQueueEntry entry, String error, int now, {RejectCode? code}) {
     final int retryCount = entry.retryCount + 1;
     queue.markFailed(
       entry.id,
@@ -516,7 +574,7 @@ class SyncClient {
       if (pages >= maxPullPages) {
         // 跑了这么多页还没到底 ⇒ 主机侧分页有问题，**如实报告为「没拉完」**
         // 而不是假装完成（宁可诚实地说「还没同步完」，也不要看起来精确的错误）
-        hasMore = true;
+
         break;
       }
     }
@@ -582,6 +640,9 @@ class SyncClient {
             .replace(
               queryParameters: <String, String>{
                 ...since,
+                if (docUpdateWindow != null &&
+                    !since.containsKey(SyncCursorKeys.docUpdates))
+                  SyncCursorKeys.docUpdates: 'start',
                 'limit': '${limit ?? pageLimit}',
                 if (docUpdatedSince != null)
                   'doc_updated_since': '$docUpdatedSince',
@@ -628,7 +689,9 @@ class SyncClient {
       if (!result.hasMore &&
           !result.docWindowTruncated &&
           !suppressQueueClear) {
-        cleared = queue.clearConfirmed(appliedAll);
+        cleared =
+            queue.clearConfirmed(appliedAll) +
+            queue.clearPreviouslyMirroredDocuments();
       }
     });
 

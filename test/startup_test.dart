@@ -90,6 +90,34 @@ void main() {
     matching: find.text('选择数据存放位置'),
   );
 
+  testWidgets('修改备份目录后立即备份', (tester) async {
+    final data = Directory(p.join(box.path, 'data'))..createSync();
+    final oldTarget = Directory(p.join(box.path, 'old'))..createSync();
+    final newTarget = Directory(p.join(box.path, 'new'))..createSync();
+    DataMarker.write(
+      data.path,
+      schemaVersion: Schema.version,
+      now: 1700000000000,
+    );
+    Db.open(p.join(data.path, AppBootstrap.databaseFileName)).close();
+    store.save(
+      AppConfig(dataDirectory: data.path, backupDirectory: oldTarget.path),
+    );
+    await tester.pumpWidget(app(pickDirectory: () async => newTarget.path));
+    await tester.pumpAndSettle();
+    AppShell shell = tester.widget<AppShell>(find.byType(AppShell));
+    shell.onChangeBackupLocation!();
+    await tester.pumpAndSettle();
+    shell = tester.widget<AppShell>(find.byType(AppShell));
+    final outcome = await tester.runAsync(() => shell.onBackupNow!());
+    await tester.pump(const Duration(seconds: 10));
+    expect(shell.backupDirectory, newTarget.path);
+    expect(outcome?.ok, isTrue);
+    expect(p.dirname(outcome!.path!), newTarget.path);
+    expect(File(outcome.path!).existsSync(), isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 10));
+  });
   testWidgets('场景 1：没有配置过 → 弹出对话框，且不乱调选择器', (WidgetTester tester) async {
     var picked = 0;
     await tester.pumpWidget(

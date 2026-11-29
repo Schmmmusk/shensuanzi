@@ -158,6 +158,107 @@ void main() {
     initialRoute: '/return',
   );
 
+  testWidgets('整单拒收使用包装数量', (t) async {
+    final orig = DeliveryService(engine: engine, queries: queries).create(
+      DeliveryDraft(
+        partyId: customerId,
+        partyName: '合成客户',
+        date: '2026-10-01',
+        lines: [
+          DeliveryLineDraft(
+            productId: productId,
+            productName: '样品',
+            quantity: '3',
+            unitPrice: '25',
+            entryUnit: '箱',
+            baseUnit: '瓶',
+            packageUnit: '箱',
+            packageSize: 12,
+          ),
+        ],
+      ),
+    );
+    final doc = documents.findById(idOf(orig.docNo))!;
+    await t.pumpWidget(page(doc, fullReturn: true));
+    final f = find.byKey(Key('return-qty-$productId'));
+    final qty = t.widget<TextField>(f).controller!.text;
+    final button = find.byKey(const Key('return-save'));
+    await t.scrollUntilVisible(
+      button,
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.pumpAndSettle();
+    await t.tap(button);
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('return-confirm')));
+    await t.pumpAndSettle();
+    final status = documents.findById(doc.id)!.status;
+    expect(qty, '3');
+    expect(status, DocStatus.cancelled);
+  });
+  testWidgets('只填写第二种商品且额度超出', (t) async {
+    const id2 = 'qa-second-product';
+    final now = DateTime.now().millisecondsSinceEpoch;
+    productDao.insert(
+      Product(
+        id: id2,
+        code: 'P-QA2',
+        name: '合成商品乙',
+        unit: '件',
+        sellPrice: 250,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    final save = SaleService(engine: engine, queries: queries).create(
+      SaleDraft(
+        partyId: customerId,
+        partyName: '合成客户',
+        date: '2026-10-04',
+        lines: [
+          SaleLineDraft.fromProduct(
+            productDao.findById(productId)!,
+            quantity: '1',
+          ),
+          SaleLineDraft.fromProduct(productDao.findById(id2)!, quantity: '1'),
+        ],
+      ),
+    );
+    final doc = documents.findById(idOf(save.docNo))!;
+    await t.pumpWidget(page(doc));
+    final second = returns
+        .quotasFor(refDocId: doc.id, returnType: DocType.saleReturn)
+        .keys
+        .last;
+    final field = find.byKey(Key('return-qty-$second'));
+    await t.scrollUntilVisible(
+      field,
+      140,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.pumpAndSettle();
+    await t.enterText(field, '2');
+    await t.pumpAndSettle();
+    final button = find.byKey(const Key('return-save'));
+    await t.scrollUntilVisible(
+      button,
+      140,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.pumpAndSettle();
+    await t.tap(button);
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('return-confirm')));
+    await t.pumpAndSettle();
+    final error = t.takeException();
+    expect(error, isNull);
+    expect(
+      t.widget<TextField>(field).decoration!.errorText,
+      contains('超过可退数量'),
+    );
+  });
+
   testWidgets('挂账退货 e2e：数量一填金额自动带出 → 确认对话框 → 落库', (WidgetTester tester) async {
     final Document original = sell3Boxes();
 
