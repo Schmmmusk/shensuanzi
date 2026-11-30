@@ -275,8 +275,14 @@ void main() {
     await tester.pumpWidget(shell());
     await tapNav(tester, 'settings');
 
-    expect(find.byKey(const Key('setting-scale')), findsOneWidget);
+    // 2026-11-30（设置页拆步 1）：界面三块已迁到子页 ⇒ 设置页本身断言「入口列表」，
+    // 再点进「界面」断言字号可调（原判据的意图不变：不是占位页）。
+    expect(find.byKey(const Key('settings-open-ui')), findsOneWidget);
     expect(find.text('设置：正在开发'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('settings-open-ui')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('setting-scale')), findsOneWidget);
   });
 
   // ============================================ #42 甲 · L4 坏数据提示条（2026-10-14）

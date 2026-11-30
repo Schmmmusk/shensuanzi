@@ -23915,6 +23915,60 @@ python tool\reconcile_db.py --db D:\shensuanzi\perfbench.db --json D:\shensuanzi
 （注：本机 `PUB_HOSTED_URL` 已按用户裁定改成 `pub.dev`，但当前代理不通 ⇒ 我这边跑门禁时
 临时用 `PUB_HOSTED_URL=https://pub.flutter-io.cn` 前缀，仓库文件不改。）
 
+---
+
+### 一百五十三、2026-11-30 **设置页拆分·步 1：入口页骨架 +「界面」子页**
+
+> 用户裁定：技术路线 **甲（显式构造参数）**，禁止 `InheritedWidget` / 任何隐式全局；
+> 三步走照办；`pickDirectory` 必须保持注入；用例迁移要求**先红后绿**；
+> 顺带把 AboutPage 入口放进这 4 行。
+
+#### ① 用例先红（按裁定）
+
+先给 `settings_page_test` 加 `openUi(tester)`（点 `settings-open-ui` 入口），
+把 8 处用到 `setting-scale` / `setting-reset-scale` / `setting-shop-name` 的用例前置一次跳转。
+跑 → **8 条红**（Key 还在主页，但入口还不存在）。确认红后才动生产代码。
+
+#### ② 结构
+
+| 文件 | 内容 |
+|---|---|
+| `settings_ui_page.dart`（**新，221 行**） | 「概览图表说法 / 界面大小 / 店名」三块。`StatelessWidget`+局部 `State`（店名防抖），依赖**全部构造传入**：`config` + `onApply` |
+| `settings_page.dart`（1120 → **984 行**） | 顶部新增「设置项」4 行：**界面**（可用）/ **数据与备份**（暂禁用）/ **手机与同步**（暂禁用）/ **关于**（→ AboutPage）。数据 / 数据刷新 / 多设备同步三块**原样留在本页** |
+
+**依赖方向**：`SettingsPage` 持有 `_current` 与 `_apply`（存盘 + 失败提示的唯一出口），
+子页只拿 `config` 与 `onApply` —— 子页**不碰** `AppConfigStore`、不碰磁盘、不持单例。
+
+#### ③ 迁移时踩到的两个坑（都已修）
+
+1. **`设置主页` 出现两个「关于」**：乙案在页尾留过 `_Section('关于')`，新列表又加一行 ⇒ 重复。
+   已删页尾那块，入口只保留列表里的 `settings-open-about`。
+2. **`widget_test` 的「设置是真页面」用例**原来直接查 `setting-scale`；迁走后改为
+   「先断言入口列表存在 → 点进界面 → 断言字号可调」，**判据意图不变**（不是占位页）。
+
+#### ④ 用例改动清单（3 处 adapt，判据都变强）
+
+| 用例 | 改法 |
+|---|---|
+| 8 条界面相关 | 前置 `openUi(tester)`（原本直接在主页操作） |
+| `店名合法 → 保存；数据安全区…` | 店名断言后 `pageBack()` 回主页再断言数据区（两条断言都保留） |
+| `点「设置」→ 是真页面` | 断言 4 行入口 → 点「界面」→ 断言 `setting-scale` |
+| `关于：设置页有入口…` | Key 从 `setting-about` → `settings-open-about` |
+
+#### ⑤ 门禁与截图
+
+`flutter analyze lib test` **0 issues** · root `flutter test` **690** 全过。
+
+- `docs/界面精修后截图/20261130-设置主页-入口列表.png`（4 行入口；图标方框是测试环境缺 MaterialIcons）
+- `docs/界面精修后截图/20261130-设置-界面子页.png`
+
+#### ⑥ 下一步（步 2 / 步 3）
+
+- 步 2「数据与备份」：`pickDirectory` **继续从顶层注入**（用户点名），子页只接收
+  `onOpenFolder` / `onChangeBackupLocation` / `onBackupNow` / `onExportBackup` 等回调；
+- 步 3「手机与同步」：`HostServiceController` / `MobileSyncService` 生命周期最重，放最后。
+
+
 
 
 

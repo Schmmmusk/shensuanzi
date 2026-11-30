@@ -51,6 +51,13 @@ void main() {
     }
   });
 
+  /// 2026-11-30（设置页拆分·步 1）：界面三块已迁到子页 ⇒ 用到这些 Key 的用例
+  /// 必须先点入口。**只做跳转**，不开任何后门（子页的依赖仍由构造函数传）。
+  Future<void> openUi(WidgetTester tester) async {
+    await tester.tap(find.byKey(const Key('settings-open-ui')));
+    await tester.pumpAndSettle();
+  }
+
   Widget page(
     void Function(AppConfig) onChanged, {
     String? backupDirectory,
@@ -104,6 +111,7 @@ void main() {
     await tester.pumpWidget(page((AppConfig config) => received = config));
     await tester.pumpAndSettle();
 
+    await openUi(tester);
     await tester.tap(find.byKey(const Key('setting-scale')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('特大').last);
@@ -139,6 +147,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await openUi(tester);
     await tester.tap(find.byKey(const Key('setting-scale')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('特大').last);
@@ -177,6 +186,7 @@ void main() {
 
     await tester.pumpWidget(page((AppConfig config) {}));
     await tester.pumpAndSettle();
+    await openUi(tester);
     await tester.tap(find.byKey(const Key('setting-scale')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('特大').last);
@@ -218,6 +228,7 @@ void main() {
     await tester.pumpWidget(page((AppConfig config) => received = config));
     await tester.pumpAndSettle();
 
+    await openUi(tester);
     await tester.tap(find.byKey(const Key('setting-scale')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('特大').last);
@@ -235,6 +246,7 @@ void main() {
     AppConfig? received;
     await tester.pumpWidget(page((AppConfig config) => received = config));
 
+    await openUi(tester);
     await tester.tap(find.byKey(const Key('setting-scale')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('特大').last);
@@ -252,6 +264,7 @@ void main() {
     await tester.pumpWidget(page((AppConfig config) => received = config));
     await tester.pumpAndSettle();
 
+    await openUi(tester);
     await tester.tap(find.byKey(const Key('setting-reset-scale')));
     await tester.pumpAndSettle();
 
@@ -263,6 +276,7 @@ void main() {
     AppConfig? received;
     await tester.pumpWidget(page((AppConfig config) => received = config));
 
+    await openUi(tester);
     await tester.enterText(
       find.byKey(const Key('setting-shop-name')),
       '长' * 21,
@@ -286,11 +300,16 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await openUi(tester);
     await tester.enterText(find.byKey(const Key('setting-shop-name')), '王记小卖部');
     await tester.pumpAndSettle();
 
     expect(received?.shopName, '王记小卖部');
     expect(store.load().shopName, '王记小卖部');
+
+    // 2026-11-30（拆步 1）：店名在「界面」子页，数据区在设置主页 ⇒ 先返回
+    await tester.pageBack();
+    await tester.pumpAndSettle();
 
     // 遗漏 1：数据安全区 —— 数据位置 + 备份位置两行，各带「打开」按钮
     // （不点：点了会真起 explorer）
@@ -570,7 +589,7 @@ void main() {
     await tester.pumpWidget(page((AppConfig _) {}));
     await tester.pumpAndSettle();
 
-    final Finder entry = find.byKey(const Key('setting-about'));
+    final Finder entry = find.byKey(const Key('settings-open-about'));
     // 入口在页面底部 —— 先滚到它。用 `ensureVisible` 而不是 `scrollUntilVisible`：
     // 设置页里不止一个 Scrollable（同步面板 / 下拉都有），后者要求 scrollable 唯一，
     // 实测抛 Bad state: Too many elements。
@@ -603,6 +622,6 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.byType(AboutPage), findsNothing);
-    expect(find.byKey(const Key('setting-about')), findsOneWidget);
+    expect(find.byKey(const Key('settings-open-about')), findsOneWidget);
   });
 }

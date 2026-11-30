@@ -30,6 +30,7 @@ import 'package:flutter/material.dart';
 import 'package:shensuanzi_app/shensuanzi_app.dart';
 
 import 'about_page.dart';
+import 'settings_ui_page.dart';
 import 'app_dialog.dart';
 import 'emphasized_text.dart';
 import 'package:shensuanzi_core/shensuanzi_core.dart';
@@ -140,10 +141,6 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  late final TextEditingController _shopName = TextEditingController(
-    text: widget.config.shopName ?? '',
-  );
-
   /// **本页的当前生效配置** —— 每次修改基于它，否则连续改两项
   ///（先缩放再店名）会互相覆盖。
   ///
@@ -169,50 +166,11 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  /// 店名超长的即时提示（SC-2：≤ 20 字符）
-  String? _shopNameError;
-
-  /// 店名防抖（5b，2026-10-24，§CV·一百）。
-  ///
-  /// 现状是**每敲一键 2 次同步写盘 + 整个 AppShell 重建**（`_apply` 里的
-  /// `configStore.save` + 宿主 `onChanged` 里又一次 save），机械盘上打字一顿一顿。
-  /// 改成「停手 300 ms 或失焦时落盘」—— 用户感知不到延迟（店名显示在概览页），
-  /// 而「改完就去点别处」由 [FocusNode] 的失焦立即落盘兜住。
-  Timer? _shopNameTimer;
-
-  /// 待落盘的店名（`null` = 没有待落盘值）
-  String? _pendingShopName;
-
-  final FocusNode _shopNameFocus = FocusNode();
-
   /// 「立即备份」进行中（遗漏 11：禁用 + 文案，先给反馈再谈并发）
   bool _backupBusy = false;
 
   /// 「导出本机数据文件」进行中（§BH·六 B1c；与备份按钮同款「先禁用再谈并发」）
   bool _exporting = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _shopNameFocus.addListener(_onShopNameFocus);
-  }
-
-  @override
-  void dispose() {
-    // 用户直接关窗口：把待落盘值写掉，别丢最后几个字
-    // （`_flushShopName` 内部会 cancel 定时器）
-    _flushShopName();
-    _shopNameFocus.removeListener(_onShopNameFocus);
-    _shopNameFocus.dispose();
-    _shopName.dispose();
-    super.dispose();
-  }
-
-  /// 失焦 ⇒ **立即落盘**（不等 300 ms）：用户「改完店名直接去点别处」是常态，
-  /// 等防抖会让最后几个字符丢在内存里。
-  void _onShopNameFocus() {
-    if (!_shopNameFocus.hasFocus) _flushShopName();
-  }
 
   /// 手动「立即备份」。文案（含完整路径）来自领域层，本页不造句。
   Future<void> _backupNow() async {
@@ -300,38 +258,6 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  /// 店名变化：只更新提示 + 起防抖，**不立即落盘**（见 [_shopNameTimer]）。
-  void _updateShopName(String text) {
-    final String trimmed = text.trim();
-    if (trimmed.length > 20) {
-      // 超长：不落盘（SC-2），也不起防抖 —— 否则 300 ms 后会把**上一次**的值
-      // 再写一遍，白写一次盘
-      setState(() => _shopNameError = '店名最长 20 个字，多出的部分不会被保存');
-      return;
-    }
-    setState(() => _shopNameError = null);
-    _pendingShopName = trimmed;
-    _shopNameTimer?.cancel();
-    _shopNameTimer = Timer(const Duration(milliseconds: 300), _flushShopName);
-  }
-
-  /// 把待落盘的店名写进配置（防抖到期 / 失焦 / 页面销毁前调用）。
-  void _flushShopName() {
-    _shopNameTimer?.cancel();
-    final String? pending = _pendingShopName;
-    _pendingShopName = null;
-    if (pending == null) return;
-    // 没变就不写盘（重复触发是常态：失焦与防抖可能前后脚到）
-    if (pending == (_current.shopName ?? '')) return;
-    _apply(
-      AppConfig(
-        dataDirectory: _current.dataDirectory,
-        uiScale: _current.uiScale,
-        shopName: pending.isEmpty ? null : pending,
-      ),
-    );
-  }
-
   /// 用系统文件管理器打开文件夹（Windows；打开失败静默 —— 不打断用户）
   Future<void> _openFolder(String path) async {
     try {
@@ -344,7 +270,7 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
-    final UiScale current = _current.uiScale;
+    final Color secondary = theme.textTheme.bodySmall?.color ?? Colors.black54;
 
     // 2026-11-25（批 B·1 续）：宽屏内容上限 1080，滚动体全宽（滚轮处处有效）。
     return Scaffold(
@@ -360,120 +286,90 @@ class _SettingsPageState extends State<SettingsPage> {
                   Text('设置', style: theme.textTheme.titleLarge),
                   const SizedBox(height: 16),
 
-                  // ---- 概览图表：月度对比的说法（2026-10-31 真机）----
+                  // ---- 入口列表（2026-11-30 设置页拆分·步 1）----
+                  //
+                  // 设置页原来是「一页 6 块」，找一项要滚半天。现在先是**目录**：
+                  // 一行一个入口，子页只拿自己需要的参数（用户裁定·甲：显式构造）。
                   _Section(
-                    title: '概览图表',
+                    title: '设置项',
                     children: <Widget>[
-                      Text(
-                        '「这个月和上个月」里，涨了还是跌了怎么说。\n'
-                        '上月基数很小时，百分数会显得夸张（¥140 → ¥973 会显示「+595%」），'
-                        '倍数更贴近直觉（「6.9 倍」）。',
-                        style: TextStyle(
-                          height: 1.6,
-                          color: theme.textTheme.bodySmall?.color,
-                        ),
-                      ),
-                      SwitchListTile(
-                        key: const Key('setting-month-compare-percent'),
+                      ListTile(
+                        key: const Key('settings-open-ui'),
                         contentPadding: EdgeInsets.zero,
-                        title: const Text('用百分数显示变化'),
+                        leading: Icon(
+                          Icons.format_size,
+                          color: theme.colorScheme.primary,
+                        ),
+                        title: const Text('界面'),
                         subtitle: Text(
-                          _current.monthComparePercent
-                              ? '现在：比上月同期多 ¥833.00（+595%）'
-                              : '现在：比上月同期多 ¥833.00，是上月的 6.9 倍',
+                          '字号 ${_current.uiScale.label} · 店名 · 图表说法',
+                          style: TextStyle(height: 1.6, color: secondary),
                         ),
-                        value: _current.monthComparePercent,
-                        onChanged: (bool value) => _apply(
-                          _current.copyWith(monthComparePercent: value),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-
-                  // ---- 界面缩放（SC-1 + 遗漏 2）----
-                  _Section(
-                    title: '界面大小',
-                    children: <Widget>[
-                      Text(
-                        '觉得字小就调大。改完立即生效，全应用一起变。\n系统字号调得比这里更大时，会跟着系统走（取两者中较大的）。',
-                        style: TextStyle(
-                          height: 1.6,
-                          color: theme.textTheme.bodySmall?.color,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      DropdownButtonFormField<UiScale>(
-                        key: const Key('setting-scale'),
-                        initialValue: current,
-                        items: <DropdownMenuItem<UiScale>>[
-                          for (final UiScale scale in UiScale.values)
-                            DropdownMenuItem<UiScale>(
-                              value: scale,
-                              child: Text(scale.label),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (BuildContext _) => SettingsUiPage(
+                              config: _current,
+                              onApply: _apply,
                             ),
-                        ],
-                        onChanged: (UiScale? value) {
-                          // 2026-10-23（真机复测）：**去掉「选当前值就返回」的守卫**。
-                          // 它会把人卡死 —— 一旦 `_current` 与磁盘不一致（存盘失败过），
-                          // 用户重选同一个档位不会有任何反应，而他又看不出差别。
-                          // `_apply` 是幂等的，重选一遍没有代价。
-                          if (value == null) return;
-                          _apply(
-                            AppConfig(
-                              dataDirectory: _current.dataDirectory,
-                              uiScale: value,
-                              shopName: _current.shopName,
+                          ),
+                        ),
+                      ),
+                      // 下面两行是**下一步**的落点。现在禁用 + 说明，
+                      // 不做"点了没反应"的假入口（内容仍在下方，功能不丢）。
+                      ListTile(
+                        key: const Key('settings-data-pending'),
+                        contentPadding: EdgeInsets.zero,
+                        enabled: false,
+                        leading: Icon(
+                          Icons.folder_outlined,
+                          color: theme.hintColor,
+                        ),
+                        title: const Text('数据与备份'),
+                        subtitle: Text(
+                          '下一步拆分（内容暂在本页下方）',
+                          style: TextStyle(height: 1.6, color: theme.hintColor),
+                        ),
+                      ),
+                      ListTile(
+                        key: const Key('settings-sync-pending'),
+                        contentPadding: EdgeInsets.zero,
+                        enabled: false,
+                        leading: Icon(
+                          Icons.sync_outlined,
+                          color: theme.hintColor,
+                        ),
+                        title: const Text('手机与同步'),
+                        subtitle: Text(
+                          '下一步拆分（内容暂在本页下方）',
+                          style: TextStyle(height: 1.6, color: theme.hintColor),
+                        ),
+                      ),
+                      ListTile(
+                        key: const Key('settings-open-about'),
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          Icons.info_outline,
+                          color: theme.colorScheme.primary,
+                        ),
+                        title: const Text('关于'),
+                        subtitle: Text(
+                          AppVersion.display,
+                          style: TextStyle(height: 1.6, color: secondary),
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (BuildContext _) => AboutPage(
+                              versionLine: AppVersion.display,
+                              schemaVersion: Schema.version,
                             ),
-                          );
-                        },
-                        decoration: const InputDecoration(
-                          labelText: '界面大小',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      const SizedBox(height: 8),
-                      // 遗漏 2：一键重置 —— 200% 下发现乱了的退路
-                      TextButton.icon(
-                        key: const Key('setting-reset-scale'),
-                        onPressed: _current.uiScale == UiScale.standard
-                            ? null
-                            : () => _apply(
-                                AppConfig(
-                                  dataDirectory: _current.dataDirectory,
-                                  uiScale: UiScale.standard,
-                                  shopName: _current.shopName,
-                                ),
-                              ),
-                        icon: const Icon(Icons.restart_alt),
-                        label: const Text('恢复默认大小'),
-                      ),
-                    ],
-                  ),
-
-                  // ---- 店名（SC-2）----
-                  _Section(
-                    title: '店名（可选）',
-                    children: <Widget>[
-                      TextField(
-                        key: const Key('setting-shop-name'),
-                        controller: _shopName,
-                        // 5b：失焦立即落盘（见 `_onShopNameFocus`）
-                        focusNode: _shopNameFocus,
-                        // 刻意**不设 maxLength**：输入阶段截断会让 onChanged 永远
-                        // 收不到超长文本，「超长提示」成死代码 —— 放手让用户输入，
-                        // 超长时显示提示且不落盘（SC-2）
-                        onChanged: _updateShopName,
-                        decoration: InputDecoration(
-                          labelText: '店名',
-                          hintText: '显示在概览页，比如「王记小卖部」',
-                          errorText: _shopNameError,
-                          counterText: '',
+                          ),
                         ),
                       ),
                     ],
                   ),
+                  const SizedBox(height: 8),
 
                   // ---- 数据安全区（遗漏 1 + §AE-5 / 遗漏 5、6、11）----
                   _Section(
@@ -671,38 +567,6 @@ class _SettingsPageState extends State<SettingsPage> {
                         )
                       else
                         HostServicePanel(controller: widget.hostService!),
-                    ],
-                  ),
-
-                  // ---- 关于（2026-11-28 设置页拆分·乙案第一块）----
-                  //
-                  // 只放**一行入口**：版本 / 许可 / 第三方组件都在 `AboutPage`。
-                  // 理由见 `about_page.dart` 文件头；这里是"入口页"，不重复展示。
-                  _Section(
-                    title: '关于',
-                    children: <Widget>[
-                      ListTile(
-                        key: const Key('setting-about'),
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('关于神算子'),
-                        subtitle: Text(
-                          AppVersion.display,
-                          style: TextStyle(
-                            height: 1.6,
-                            color: theme.textTheme.bodySmall?.color,
-                          ),
-                        ),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (BuildContext _) => AboutPage(
-                              // 版本从唯一来源传进去 —— 子页面不自己读全局
-                              versionLine: AppVersion.display,
-                              schemaVersion: Schema.version,
-                            ),
-                          ),
-                        ),
-                      ),
                     ],
                   ),
                 ],
