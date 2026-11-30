@@ -51,6 +51,12 @@ void main() {
     }
   });
 
+  /// 2026-11-30（步 2）：数据与备份已迁到子页 ⇒ 相关用例先点入口。
+  Future<void> openData(WidgetTester tester) async {
+    await tester.tap(find.byKey(const Key('settings-open-data')));
+    await tester.pumpAndSettle();
+  }
+
   /// 2026-11-30（设置页拆分·步 1）：界面三块已迁到子页 ⇒ 用到这些 Key 的用例
   /// 必须先点入口。**只做跳转**，不开任何后门（子页的依赖仍由构造函数传）。
   Future<void> openUi(WidgetTester tester) async {
@@ -209,6 +215,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await openData(tester);
 
     expect(find.textContaining('备份位置'), findsOneWidget);
     expect(
@@ -307,9 +314,11 @@ void main() {
     expect(received?.shopName, '王记小卖部');
     expect(store.load().shopName, '王记小卖部');
 
-    // 2026-11-30（拆步 1）：店名在「界面」子页，数据区在设置主页 ⇒ 先返回
+    // 2026-11-30（拆步 1/2）：店名在「界面」子页、数据区在「数据与备份」子页
+    // ⇒ 先返回主页，再点数据入口
     await tester.pageBack();
     await tester.pumpAndSettle();
+    await openData(tester);
 
     // 遗漏 1：数据安全区 —— 数据位置 + 备份位置两行，各带「打开」按钮
     // （不点：点了会真起 explorer）
@@ -336,6 +345,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await openData(tester);
 
     // AE-5：状态行
     expect(find.text('上次备份：从未'), findsOneWidget);
@@ -393,6 +403,7 @@ void main() {
 
     await tester.pumpWidget(shell(settingsPage()));
     await tester.pumpAndSettle();
+    await openData(tester);
     await tester.ensureVisible(find.byKey(const Key('setting-backup-now')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('setting-backup-now')));
@@ -427,9 +438,12 @@ void main() {
         backupNeedsAttention: true,
       ),
     );
+    await tester.pumpAndSettle();
+    await openData(tester);
+    await tester.pumpAndSettle();
 
     final Color expected = Theme.of(
-      tester.element(find.byType(SettingsPage)),
+      tester.element(find.byType(Scaffold).last),
     ).colorScheme.error;
     final Text line = tester.widget<Text>(find.text('上次备份：9月24日 12:00（自动）'));
     expect(line.style?.color, expected, reason: '数据安全要看得见');
@@ -441,6 +455,15 @@ void main() {
         backupStatusLine: '上次备份：今天 09:05（自动）',
       ),
     );
+    await tester.pumpAndSettle();
+    // ⚠️ 第二次 `pumpWidget` 会复用同一个 Navigator 栈 ⇒ 可能仍停在「数据与备份」
+    // 子页上。先确认在主页，否则会点到不存在的入口。
+    if (find.byKey(const Key('settings-open-ui')).evaluate().isEmpty) {
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+    await openData(tester);
+
     final Text calm = tester.widget<Text>(find.text('上次备份：今天 09:05（自动）'));
     expect(calm.style?.color, isNull, reason: '正常情况不刷红');
   });
@@ -452,6 +475,7 @@ void main() {
       page((AppConfig config) {}, backupDirectory: r'D:\神算子备份'),
     );
 
+    await openData(tester);
     expect(find.byKey(const Key('setting-backup-now')), findsNothing);
     expect(find.textContaining('上次备份'), findsNothing);
     expect(find.textContaining('每天首次打开软件会自动备份一次'), findsOneWidget);
@@ -474,6 +498,7 @@ void main() {
       ),
     );
 
+    await openData(tester);
     await tester.ensureVisible(find.byKey(const Key('setting-backup-now')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('setting-backup-now')));
@@ -553,6 +578,7 @@ void main() {
     await tester.pumpWidget(page((_) {}, onRefreshNow: () => refreshed++));
     await tester.pumpAndSettle();
 
+    await openData(tester);
     final Finder button = find.byKey(const Key('setting-refresh-now'));
     expect(button, findsOneWidget);
     // 设置页比 800×600 的测试屏长 —— 先滚到看得见的位置再点（否则 tap 落空）

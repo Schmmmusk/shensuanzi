@@ -308,6 +308,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('设置'));
     await tester.pumpAndSettle();
+    // 2026-11-30（设置页拆步 2）：数据区已搬到子页 ⇒ 先点入口
+    await tester.tap(find.byKey(const Key('settings-open-data')));
+    await tester.pumpAndSettle();
     expect(
       find.text('立即备份'),
       findsNothing,
@@ -326,8 +329,15 @@ void main() {
   ) async {
     // 同一份接线，只把 mobileShell 关掉 ⇒ 桌面零变化
     await tester.pumpWidget(backupWiredPage(mobileShell: false));
-    expect(find.text('立即备份'), findsOneWidget);
+    // 概览页的橙卡（提醒）先断言 —— 切到设置后它就不在屏幕上了
     expect(find.text('已 5 天没备份'), findsOneWidget);
+
+    // 数据区在子页（2026-11-30 拆步 2）⇒ 从设置页点进去
+    await tester.tap(find.text('设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('settings-open-data')));
+    await tester.pumpAndSettle();
+    expect(find.text('立即备份'), findsOneWidget);
   });
 
   // ===== #47 丁（2026-10-16 裁定）：队列明细的「重试 / 放弃」双出口 =====

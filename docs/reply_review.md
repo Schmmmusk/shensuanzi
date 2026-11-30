@@ -23968,6 +23968,55 @@ python tool\reconcile_db.py --db D:\shensuanzi\perfbench.db --json D:\shensuanzi
   `onOpenFolder` / `onChangeBackupLocation` / `onBackupNow` / `onExportBackup` 等回调；
 - 步 3「手机与同步」：`HostServiceController` / `MobileSyncService` 生命周期最重，放最后。
 
+---
+
+### 一百五十四、2026-11-30 **设置页拆分·步 2：「数据与备份」子页**
+
+> 用户裁定：点亮入口、整块搬走、**`pickDirectory` 留在最顶层**、旧代码不留、用例先红后绿、11 个 Key 必须存活。
+
+#### ① 用例先红
+
+给 `settings_page_test` 加 `openData(tester)`（点 `settings-open-data`），把 6 处涉及
+`数据位置 / 备份位置 / 立即备份 / 导出 / 明文提示 / 刷新` 的用例前置跳转 → **6 条红**
+（入口还是 disabled 的 `settings-data-pending`）。确认红后才动代码。
+
+#### ② 结构
+
+| 文件 | 变化 |
+|---|---|
+| `settings_data_page.dart`（**新，389 行**） | 数据（位置 / 备份位置 / 状态 + 立即备份 / 导出 / 明文提示）+ 数据刷新；`_backupNow` / `_exportBackup` / `_openFolder` / `_FolderRow` 随之搬入 |
+| `settings_page.dart`（984 → **723 行**） | 删除上述两块与相关方法/字段；入口 `settings-open-data` 点亮（副标题「数据位置 · 备份 · 导出 · 刷新」） |
+
+**参数（显式构造，共 10 个）**：`config` · `backupDirectory` · `backupStatusLine` ·
+`backupNeedsAttention` · `dataPathsNote` · `onBackupNow` · `onExportBackup` ·
+`onMigrateData` · `onChangeBackupLocation` · `onRefreshNow`。
+
+**`pickDirectory` 仍在最顶层**：它藏在宿主的 `onMigrateData` / `onChangeBackupLocation`
+两个回调里，子页只拿到「点了做什么」——插件调用没有下移一行。
+子页唯一副作用是 `_openFolder`（起 explorer），那是系统调用、不是插件。
+
+#### ③ 用例迁移（4 处 adapt + 2 处结构修正）
+
+| 用例 | 改法 |
+|---|---|
+| 6 条数据相关 | 前置 `openData(tester)` |
+| `店名合法 → …数据安全区` | 界面子页 `pageBack` 后再 `openData` |
+| `备份位置行有「更改」` | 进子页再断言 |
+| `超 3 天没备份 → 红字（AE-5）` | 进子页；第二段 `pumpWidget` 复用 Navigator 栈 ⇒ **先判是否还在子页再决定 `pageBack`** |
+| `mobile_shell #46`（正/反） | 设置页 → 点「数据与备份」；桌面反向用例把「已 5 天没备份」的断言**提到切页之前**（那是概览页的橙卡） |
+
+#### ④ 门禁与截图
+
+`flutter analyze lib test` **0 issues** · root `flutter test` **690** 全过（11 个 Key 全部存活）。
+
+- `docs/界面精修后截图/20261130-设置主页-数据入口点亮.png`
+- `docs/界面精修后截图/20261130-设置-数据与备份子页.png`
+
+#### ⑤ 下一步
+
+步 3「手机与同步」：`HostServiceController` / `MobileSyncService` 与扫码页路由最重，
+继续按同款流程（先红 → 搬 → 门禁 → 截图）。
+
 
 
 
