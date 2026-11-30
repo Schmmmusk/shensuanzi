@@ -319,14 +319,31 @@ class _Section extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
+    // 2026-11-30（用户裁定·第二步）：小节 = 标题 + 浅灰卡片，与界面/同步子页同款
     return Padding(
-      padding: const EdgeInsets.only(bottom: 20),
+      padding: const EdgeInsets.only(bottom: 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Text(title, style: theme.textTheme.titleMedium),
-          const SizedBox(height: 8),
-          ...children,
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 6),
+            child: Text(title, style: theme.textTheme.titleMedium),
+          ),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerHighest.withValues(
+                alpha: 0.35,
+              ),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: theme.dividerColor, width: 0.8),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: children,
+            ),
+          ),
         ],
       ),
     );

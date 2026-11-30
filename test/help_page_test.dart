@@ -5,6 +5,7 @@
 // 备份与恢复（§AE-6 六步 + 遗漏 8 同盘风险）。
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shensuanzi/src/ui/faq_page.dart';
 import 'package:shensuanzi/src/ui/help_page.dart';
 import 'package:shensuanzi_app/shensuanzi_app.dart';
 
@@ -17,6 +18,30 @@ void main() {
       ),
     ),
   );
+
+  /// 2026-11-30：FAQ 已拆成二级页 ⇒ 读 FAQ 内容的用例直接挂 `FaqPage`
+  /// （避免每条用例都点一遍入口；入口本身由下面那条用例单独守）。
+  Widget faqPage({String? dataDirectory, String? backupDirectory}) =>
+      MaterialApp(
+        home: FaqPage(
+          dataDirectory: dataDirectory,
+          backupDirectory: backupDirectory,
+        ),
+      );
+
+  testWidgets('帮助页有「常见问题」入口，点进去是 FaqPage（2026-11-30 拆分）', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(page());
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('help-open-faq')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('help-open-faq')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(FaqPage), findsOneWidget);
+    expect(find.textContaining('我的数据存在哪里'), findsOneWidget);
+  });
 
   testWidgets('四步上手：期初录入选第一步（遗漏 4）', (WidgetTester tester) async {
     await tester.pumpWidget(page());
@@ -41,7 +66,7 @@ void main() {
   });
 
   testWidgets('FAQ 覆盖「期初成本为什么是 0」（AB-2 第三层）', (WidgetTester tester) async {
-    await tester.pumpWidget(page());
+    await tester.pumpWidget(faqPage());
 
     expect(find.textContaining('期初录入后'), findsOneWidget);
     expect(find.textContaining('待校准'), findsOneWidget);
@@ -58,7 +83,7 @@ void main() {
   });
 
   testWidgets('FAQ 覆盖「打开时的蓝色警告」（§AG-3）', (WidgetTester tester) async {
-    await tester.pumpWidget(page());
+    await tester.pumpWidget(faqPage());
 
     expect(find.textContaining('蓝色警告'), findsOneWidget);
     expect(find.textContaining('仍要运行'), findsOneWidget);
@@ -70,7 +95,7 @@ void main() {
   });
 
   testWidgets('FAQ 覆盖数据位置与换电脑（个体户最关心的两类问题）', (WidgetTester tester) async {
-    await tester.pumpWidget(page());
+    await tester.pumpWidget(faqPage());
 
     expect(find.textContaining('数据存在哪里'), findsOneWidget);
     expect(find.textContaining('换电脑'), findsOneWidget);
@@ -82,7 +107,7 @@ void main() {
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(
-      page(dataDirectory: r'D:\神算子数据', backupDirectory: r'D:\神算子备份'),
+      faqPage(dataDirectory: r'D:\神算子数据', backupDirectory: r'D:\神算子备份'),
     );
 
     expect(find.textContaining('1. 先关掉神算子'), findsOneWidget);
@@ -104,14 +129,14 @@ void main() {
   });
 
   testWidgets('没传路径 → 退回「到设置页看」，不编造路径', (WidgetTester tester) async {
-    await tester.pumpWidget(page());
+    await tester.pumpWidget(faqPage());
 
     expect(find.textContaining('「设置」页里「备份位置」显示的那个文件夹'), findsOneWidget);
     expect(find.textContaining('「设置」页里「数据位置」显示的那个文件夹'), findsOneWidget);
   });
 
   testWidgets('坦白「备份和数据在同一块硬盘」（§AE 遗漏 8）', (WidgetTester tester) async {
-    await tester.pumpWidget(page());
+    await tester.pumpWidget(faqPage());
 
     expect(find.textContaining('不是「硬盘坏了」'), findsOneWidget);
     // ⚠️ 用**完整短语**而不是裸「U 盘」——§AF 的「怎么把数据给会计」也提到 U 盘，
@@ -124,7 +149,7 @@ void main() {
   testWidgets('导出 FAQ：导出 ≠ 备份、给会计的四步、Excel 乱码逃生门（§AF 遗漏 5/8）', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(page());
+    await tester.pumpWidget(faqPage());
 
     expect(find.textContaining('「导出」和「备份」'), findsOneWidget);
     expect(find.textContaining('不能用它恢复软件'), findsOneWidget);
@@ -153,7 +178,7 @@ void main() {
 
   // 批 3 第 17 条：12 条 FAQ 平铺时找不到 ⇒ 分五组，每组 2–3 条。
   testWidgets('常见问题分成五组（不重排原顺序，只插标题）', (WidgetTester tester) async {
-    await tester.pumpWidget(page());
+    await tester.pumpWidget(faqPage());
     await tester.pumpAndSettle();
 
     for (final String group in <String>[

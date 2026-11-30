@@ -101,13 +101,31 @@ class _SettingsUiPageState extends State<SettingsUiPage> {
     final AppConfig current = widget.config;
 
     Widget section(String title, List<Widget> children) => Padding(
-      padding: const EdgeInsets.only(bottom: 20),
+      padding: const EdgeInsets.only(bottom: 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Text(title, style: theme.textTheme.titleMedium),
-          const SizedBox(height: 8),
-          ...children,
+          // 2026-11-30（用户裁定·第二步）：子页原来是"一大片平铺"，读起来累。
+          // 每个小节 = 标题 + **浅灰卡片**（浅底 + 细边 + 圆角），与开单页收银台同款语言。
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 6),
+            child: Text(title, style: theme.textTheme.titleMedium),
+          ),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerHighest.withValues(
+                alpha: 0.35,
+              ),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: theme.dividerColor, width: 0.8),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: children,
+            ),
+          ),
         ],
       ),
     );
@@ -180,15 +198,19 @@ class _SettingsUiPageState extends State<SettingsUiPage> {
                   ),
                   const SizedBox(height: 8),
                   // 遗漏 2：一键重置 —— 200% 下发现乱了的退路
-                  TextButton.icon(
-                    key: const Key('setting-reset-scale'),
-                    onPressed: current.uiScale == UiScale.standard
-                        ? null
-                        : () => widget.onApply(
-                            current.copyWith(uiScale: UiScale.standard),
-                          ),
-                    icon: const Icon(Icons.restart_alt),
-                    label: const Text('恢复默认大小'),
+                  // （卡片里列是 stretch 的，直接放按钮会被拉成居中 ⇒ 显式靠左）
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      key: const Key('setting-reset-scale'),
+                      onPressed: current.uiScale == UiScale.standard
+                          ? null
+                          : () => widget.onApply(
+                              current.copyWith(uiScale: UiScale.standard),
+                            ),
+                      icon: const Icon(Icons.restart_alt),
+                      label: const Text('恢复默认大小'),
+                    ),
                   ),
                 ]),
 
