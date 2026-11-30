@@ -51,6 +51,12 @@ void main() {
     }
   });
 
+  /// 2026-11-30（步 3）：手机与同步已迁到子页 ⇒ 相关用例先点入口。
+  Future<void> openSync(WidgetTester tester) async {
+    await tester.tap(find.byKey(const Key('settings-open-sync')));
+    await tester.pumpAndSettle();
+  }
+
   /// 2026-11-30（步 2）：数据与备份已迁到子页 ⇒ 相关用例先点入口。
   Future<void> openData(WidgetTester tester) async {
     await tester.tap(find.byKey(const Key('settings-open-data')));
@@ -520,6 +526,8 @@ void main() {
 
   testWidgets('库没就绪时不装作能用：整段显示「暂时用不了」', (WidgetTester tester) async {
     await tester.pumpWidget(page((AppConfig _) {}, hostService: null));
+    await tester.pumpAndSettle();
+    await openSync(tester);
 
     expect(find.text('多设备同步'), findsOneWidget);
     expect(find.textContaining('数据目录还没准备好'), findsOneWidget);
@@ -541,6 +549,8 @@ void main() {
     });
 
     await tester.pumpWidget(page((AppConfig _) {}, hostService: hostService));
+    await tester.pumpAndSettle();
+    await openSync(tester);
 
     expect(find.text('多设备同步'), findsOneWidget);
     expect(

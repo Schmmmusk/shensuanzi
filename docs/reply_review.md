@@ -24017,6 +24017,55 @@ python tool\reconcile_db.py --db D:\shensuanzi\perfbench.db --json D:\shensuanzi
 步 3「手机与同步」：`HostServiceController` / `MobileSyncService` 与扫码页路由最重，
 继续按同款流程（先红 → 搬 → 门禁 → 截图）。
 
+---
+
+### 一百五十五、2026-11-30 **设置页拆分·步 3（收官）：「手机与同步」子页**
+
+> 用户裁定：同意开始第三步。三步走至此完成，「设置」从一页 6 块变成**目录 + 4 个子页**。
+
+#### ① 用例先红
+
+`settings_page_test` 加 `openSync(tester)`（点 `settings-open-sync`），两条同步用例前置跳转；
+`settings_sync_panel_test` 的 5 个 pumpWidget 点都补一次入口点击 → **6 条红**（入口还是禁用）→ 才动代码。
+
+#### ② 结构
+
+| 文件 | 行数 | 内容 |
+|---|---|---|
+| `settings_sync_page.dart`（**新**） | **455** | 多设备同步区 + `_MobileSyncPanel`（Stateful，含历史归档/重建两个出口） |
+| `settings_page.dart` | **373** | 只剩「设置」标题 + 4 行入口（无任何遗留区块） |
+
+**构造参数 5 个**：`mobileSync` · `onScanPair` · `onSyncNow` · `hostSyncNote` · `hostService`。
+
+⚠️ **`HostServiceController` 的生命周期仍在宿主**：本页与子页都只渲染，不 `start` / 不 `stop`。
+拆页最容易犯的错就是在子页 `dispose` 里把控制器关掉 —— 那会让「返回设置」顺带断掉手机连接。
+
+#### ③ 迁移的坑（记录在案）
+
+自动抽取时把面板内部的 `widget.onScanPair` 一起替换掉了（面板是 StatefulWidget，
+`widget.` 是**合法**的）；修法是**用 `git show HEAD:` 的原文重新抽面板类**，
+只对「页面 build 区段」做去前缀。教训：批量替换前先分清"页面"与"子组件"两段。
+
+#### ④ 门禁与截图
+
+`flutter analyze lib test` **0 issues** · root `flutter test` **690** 全过。
+
+- `docs/界面精修后截图/20261130-设置主页-4行全通.png`（4 行全部可用，页面下方已无遗留区块）
+- `docs/界面精修后截图/20261130-设置-手机与同步子页.png`（主机服务开关 + 说明 + 「已关闭」）
+
+#### ⑤ 三步收官账
+
+| 步 | 子页 | 行数 | 结果 |
+|---|---|---|---|
+| 1 | `settings_ui_page` | 221 | 概览图表 / 界面大小 / 店名 |
+| 2 | `settings_data_page` | 389 | 数据位置 / 备份 / 导出 / 刷新 |
+| 3 | `settings_sync_page` | 455 | 多设备同步（手机客户端面板 + 主机服务面板） |
+| — | `settings_page`（目录） | 373 | 原 1120 行 ⇒ 目录 + 3 子页，**功能零丢失** |
+
+**纪律保持**：零 `InheritedWidget` / 零单例；`pickDirectory` 与 `HostServiceController`
+都留在宿主；每个子页只拿自己需要的参数。
+
+
 
 
 

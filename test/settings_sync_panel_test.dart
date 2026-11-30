@@ -74,6 +74,9 @@ void main() {
   testWidgets('没连主机、也没有归档 ⇒ 只有一行灰字，不给死按钮', (WidgetTester tester) async {
     await tester.pumpWidget(page());
     await tester.pumpAndSettle();
+    // 2026-11-30（设置页拆步 3）：面板已迁到「手机与同步」子页
+    await tester.tap(find.byKey(const Key('settings-open-sync')));
+    await tester.pumpAndSettle();
 
     expect(find.text('历史主机数据：暂无'), findsOneWidget);
     expect(find.byKey(const Key('mobile-sync-archives')), findsNothing);
@@ -103,6 +106,9 @@ void main() {
 
     await tester.pumpWidget(page());
     await tester.pumpAndSettle();
+    // 2026-11-30（设置页拆步 3）：面板已迁到「手机与同步」子页
+    await tester.tap(find.byKey(const Key('settings-open-sync')));
+    await tester.pumpAndSettle();
 
     expect(find.text('历史主机数据（1 份）'), findsOneWidget);
     await tapKey(tester, 'mobile-sync-archives');
@@ -119,6 +125,9 @@ void main() {
     expect(productRows(), 1);
 
     await tester.pumpWidget(page());
+    await tester.pumpAndSettle();
+    // 2026-11-30（设置页拆步 3）：面板已迁到「手机与同步」子页
+    await tester.tap(find.byKey(const Key('settings-open-sync')));
     await tester.pumpAndSettle();
 
     await tapKey(tester, 'mobile-sync-rebuild');
@@ -157,6 +166,9 @@ void main() {
     );
     await tester.pumpWidget(page());
     await tester.pumpAndSettle();
+    // 2026-11-30（设置页拆步 3）：面板已迁到「手机与同步」子页
+    await tester.tap(find.byKey(const Key('settings-open-sync')));
+    await tester.pumpAndSettle();
 
     expect(
       find.textContaining('已连接主机（10.6.22.1:17890）'),
@@ -189,6 +201,9 @@ void main() {
 
   testWidgets('D 批护栏：未配对时给的是「扫码」，不是「手动换地址」', (WidgetTester tester) async {
     await tester.pumpWidget(page());
+    await tester.pumpAndSettle();
+    // 2026-11-30（设置页拆步 3）：面板已迁到「手机与同步」子页
+    await tester.tap(find.byKey(const Key('settings-open-sync')));
     await tester.pumpAndSettle();
     expect(
       find.byKey(const Key('mobile-manual-address')),

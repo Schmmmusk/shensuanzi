@@ -29,14 +29,12 @@ import 'package:shensuanzi_app/shensuanzi_app.dart';
 
 import 'about_page.dart';
 import 'settings_data_page.dart';
+import 'settings_sync_page.dart';
 import 'settings_ui_page.dart';
-import 'app_dialog.dart';
 import 'emphasized_text.dart';
 import 'package:shensuanzi_core/shensuanzi_core.dart';
 import 'package:shensuanzi_host/shensuanzi_host.dart';
 
-import 'host_service_section.dart';
-import 'pairing_scan_page.dart';
 import 'notice.dart';
 import 'page_width.dart';
 
@@ -290,17 +288,29 @@ class _SettingsPageState extends State<SettingsPage> {
                       // 「手机与同步」是**下一步**的落点：禁用 + 说明，
                       // 不做"点了没反应"的假入口（内容仍在下方，功能不丢）。
                       ListTile(
-                        key: const Key('settings-sync-pending'),
+                        key: const Key('settings-open-sync'),
                         contentPadding: EdgeInsets.zero,
-                        enabled: false,
                         leading: Icon(
                           Icons.sync_outlined,
-                          color: theme.hintColor,
+                          color: theme.colorScheme.primary,
                         ),
                         title: const Text('手机与同步'),
                         subtitle: Text(
-                          '下一步拆分（内容暂在本页下方）',
-                          style: TextStyle(height: 1.6, color: theme.hintColor),
+                          '扫码配对 · 立即同步 · 主机服务',
+                          style: TextStyle(height: 1.6, color: secondary),
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (BuildContext _) => SettingsSyncPage(
+                              mobileSync: widget.mobileSync,
+                              onScanPair: widget.onScanPair,
+                              onSyncNow: widget.onSyncNow,
+                              hostSyncNote: widget.hostSyncNote,
+                              // ⚠️ 控制器由宿主创建/停止，本页与子页都只渲染
+                              hostService: widget.hostService,
+                            ),
+                          ),
                         ),
                       ),
                       ListTile(
@@ -328,41 +338,6 @@ class _SettingsPageState extends State<SettingsPage> {
                     ],
                   ),
                   const SizedBox(height: 8),
-
-                  // ---- 多设备同步（§AH · AH-A 落地；原 §AG-6「开发中」占位在此退场）----
-                  //
-                  // §AG-6 当年裁定「显示一行灰字、不隐藏」：藏起来用户不会知道将来
-                  // 会有这个功能。现在功能真的到了，占位换成实装 —— 那条裁定的目的
-                  // （让用户看得见产品在往哪走）已完成，不是被推翻。
-                  _Section(
-                    title: '多设备同步',
-                    children: <Widget>[
-                      // §BL·三：手机端 = 客户端面板（扫码 / 已连接 / 立即同步）——
-                      // 取代 B1c 时代的纯文案引导（当时功能还没到，现在是真功能）
-                      if (widget.mobileSync != null)
-                        _MobileSyncPanel(
-                          service: widget.mobileSync!,
-                          onScanPair: widget.onScanPair,
-                          onSyncNow: widget.onSyncNow,
-                        )
-                      else if (widget.hostSyncNote != null)
-                        Text(
-                          widget.hostSyncNote!,
-                          style: TextStyle(
-                            height: 1.6,
-                            color: theme.textTheme.bodySmall?.color,
-                          ),
-                        )
-                      else if (widget.hostService == null)
-                        Text(
-                          '数据目录还没准备好，这个功能暂时用不了。'
-                          '先把上面的数据位置设好，再回来打开它。',
-                          style: TextStyle(height: 1.6, color: theme.hintColor),
-                        )
-                      else
-                        HostServicePanel(controller: widget.hostService!),
-                    ],
-                  ),
                 ],
               ),
             );
@@ -370,331 +345,6 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ),
     );
-  }
-}
-
-/// 手机端「多设备同步」面板（§BL·三）。
-///
-/// 三态：未配对（扫码按钮）→ 已配对（主机信息 + 立即同步 + 忘记主机）。
-/// 同步/扫码的**流程与进度**在宿主（app.dart），本面板只摆放与转发 ——
-/// 结果文案经 SnackBar 展示（宿主 `_toast`）。
-///
-/// ⚠️ 是 **StatefulWidget**：「忘记这台主机」清掉 pairing.json 后必须
-/// `setState` 重读 —— StatelessWidget 没人触发重建，界面会「仍然记得」
-/// （真机踩过：§BL·落地·补 1）。
-class _MobileSyncPanel extends StatefulWidget {
-  const _MobileSyncPanel({
-    required this.service,
-    this.onScanPair,
-    this.onSyncNow,
-  });
-
-  final MobileSyncService service;
-  final Future<void> Function()? onScanPair;
-  final Future<void> Function()? onSyncNow;
-
-  @override
-  State<_MobileSyncPanel> createState() => _MobileSyncPanelState();
-}
-
-class _MobileSyncPanelState extends State<_MobileSyncPanel> {
-  /// 归档 + 重建进行中。
-  ///
-  /// 提案 63-② 之后，换主机那条路要先把旧镜像 `VACUUM INTO` 到归档目录
-  /// （独立 isolate，镜像越大越慢）。没有这个状态的话，用户点完「重建」
-  /// 到出现「已重建」之间的几秒里，按钮还是可点的 —— 连点两次就是
-  /// 两次归档 + 两次重建。
-  bool _rebuilding = false;
-
-  /// 已配对时**只换地址**（D 批）：复用扫码页那个对话框，身份与令牌沿用。
-  Future<void> _manualAddress() async {
-    final bool? paired = await showDialog<bool>(
-      context: context,
-      // 这一处入口是「已配对的手机连不上，换个地址」——
-      // 标题不能沿用扫码页那句「用配对码连接」，否则用户以为要重新配对
-      builder: (BuildContext context) =>
-          ManualAddressDialog(service: widget.service, title: '换电脑地址'),
-    );
-    if (paired != true || !mounted) return;
-    // 地址换了 ⇒ 立刻试一次：成功就是「连上了」，失败也有中文原因可看
-    await widget.onSyncNow?.call();
-    // 刷新「已连接主机（ip:port）」那一行
-    if (mounted) setState(() {});
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final PairingInfo? pairing = widget.service.pairingStore.load();
-    if (pairing == null) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          const Text(
-            '把手机变成随身开单终端：扫一次电脑上的二维码，'
-            '商品 / 往来方 / 库存就同步过来了。',
-            style: TextStyle(height: 1.6),
-          ),
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            onPressed: widget.onScanPair,
-            icon: const Icon(Icons.qr_code_scanner),
-            label: const Text('扫码连接主机'),
-          ),
-          // F14：没配对时也要能看到「以前那台主机的数据」——
-          // 归档不依赖当前是否连着主机。
-          const SizedBox(height: 8),
-          _archiveRow(theme),
-        ],
-      );
-    }
-    final String lastSync = pairing.lastSyncAt == null
-        ? '还没同步过'
-        : '上次同步：${formatDateTime(pairing.lastSyncAt!)}';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Text(
-          '已连接主机（${pairing.ip}:${pairing.port}）',
-          style: const TextStyle(height: 1.6, fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          lastSync,
-          style: TextStyle(
-            height: 1.6,
-            color: theme.textTheme.bodySmall?.color,
-          ),
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: <Widget>[
-            FilledButton.icon(
-              onPressed: widget.onSyncNow,
-              icon: const Icon(Icons.sync, size: 18),
-              label: const Text('立即同步'),
-            ),
-            const SizedBox(width: 8),
-            TextButton(
-              onPressed: () async {
-                // 二次确认（断开是用户可感知的状态变化）
-                final bool? sure = await showDialog<bool>(
-                  context: context,
-                  builder: (BuildContext context) => AppDialog(
-                    title: const Text('忘记这台主机？'),
-                    content: const Text(
-                      '手机上的数据副本会保留，但不再与电脑同步。'
-                      '之后可以重新扫码连接。',
-                      style: TextStyle(height: 1.6),
-                    ),
-                    actions: <Widget>[
-                      TextButton(
-                        onPressed: () => Navigator.pop(context, false),
-                        child: const Text('取消'),
-                      ),
-                      FilledButton(
-                        onPressed: () => Navigator.pop(context, true),
-                        child: const Text('忘记'),
-                      ),
-                    ],
-                  ),
-                );
-                if (sure == true) {
-                  widget.service.forgetHost();
-                  // ⚠️ 不重建 = 「仍然记得」（真机踩过）
-                  if (mounted) setState(() {});
-                }
-              },
-              child: const Text('忘记这台主机'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        // ------------------------------------------------ D 批（2026-10-27 真机验收发现）
-        // **这条路径只有这里能进。** 「只换地址」要救的场景是
-        // 「扫码成功、但电脑挑错了网卡 ⇒ 连不上」—— 那时手机是**已配对**状态，
-        // 而扫码页只在**未配对**时出现 ⇒ `pairFromAddress` 在它本该起作用的
-        // 场景里根本进不去（真机验收时发现的：设置页只有「立即同步 / 忘记主机」）。
-        OutlinedButton.icon(
-          key: const Key('mobile-manual-address'),
-          onPressed: _manualAddress,
-          icon: const Icon(Icons.keyboard_alt_outlined, size: 18),
-          label: const Text('连不上？手动换地址'),
-        ),
-        // ------------------------------------------------ F14（2026-10-25）
-        // ① 归档可见：换主机时自动把上一台主机的镜像存起来，这里给出口；
-        // ② 手动重建：镜像坏了 / 数字明显不对时的兜底（错误文案早就承诺过，
-        //    之前界面上没有这个按钮）。
-        const SizedBox(height: 4),
-        _archiveRow(theme),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            key: const Key('mobile-sync-rebuild'),
-            onPressed: _rebuilding ? null : _rebuild,
-            icon: _rebuilding
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.restore_page_outlined, size: 18),
-            label: Text(_rebuilding ? '正在归档旧数据…' : '重建本机数据副本'),
-          ),
-        ),
-      ],
-    );
-  }
-
-  /// 「历史主机数据（N 份）」+ 查看入口（没有归档时只显示一行灰字，不给死按钮）
-  Widget _archiveRow(ThemeData theme) {
-    final List<MirrorArchiveEntry> entries = widget.service.archives();
-    return Row(
-      children: <Widget>[
-        Expanded(
-          child: Text(
-            entries.isEmpty ? '历史主机数据：暂无' : '历史主机数据（${entries.length} 份）',
-            style: TextStyle(
-              height: 1.6,
-              color: theme.textTheme.bodySmall?.color,
-            ),
-          ),
-        ),
-        if (entries.isNotEmpty)
-          TextButton(
-            key: const Key('mobile-sync-archives'),
-            onPressed: () => _showArchives(entries),
-            child: const Text('查看'),
-          ),
-      ],
-    );
-  }
-
-  Future<void> _showArchives(List<MirrorArchiveEntry> entries) async {
-    await showDialog<void>(
-      context: context,
-      builder: (BuildContext dialogContext) => AppDialog(
-        title: const Text('历史主机数据'),
-        content: SizedBox(
-          width: 420,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                const Text(
-                  '换主机时自动把上一台主机的数据副本存在这里，'
-                  '用来核对「以前那台电脑上有什么」。它不参与现在的同步。',
-                  style: TextStyle(height: 1.6),
-                ),
-                const SizedBox(height: 12),
-                for (final MirrorArchiveEntry entry in entries)
-                  ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    title: Text('主机 ${entry.hostId}'),
-                    subtitle: Text(
-                      formatDateTime(entry.archivedAt.millisecondsSinceEpoch),
-                    ),
-                    trailing: TextButton(
-                      onPressed: () => _deleteArchive(dialogContext, entry),
-                      child: const Text('删除'),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('关闭'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _deleteArchive(
-    BuildContext dialogContext,
-    MirrorArchiveEntry entry,
-  ) async {
-    final bool? sure = await showDialog<bool>(
-      context: dialogContext,
-      builder: (BuildContext c) => AppDialog(
-        title: const Text('删除这份历史数据？'),
-        content: Text(
-          '「主机 ${entry.hostId}」在 '
-          '${formatDateTime(entry.archivedAt.millisecondsSinceEpoch)} 的副本'
-          '会被删掉，删了就找不回来了。',
-          style: const TextStyle(height: 1.7),
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
-    );
-    if (sure != true) return;
-    widget.service.archive.delete(entry.directory);
-    // ⚠️ 用的是 `dialogContext`，就必须查它的 `mounted`（查 State 的 mounted
-    // 是"不相关的守卫"，analyzer 会报 use_build_context_synchronously）
-    if (!dialogContext.mounted) return;
-    Navigator.pop(dialogContext);
-    setState(() {});
-  }
-
-  Future<void> _rebuild() async {
-    final bool? sure = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext c) => AppDialog(
-        title: const Text('重建本机数据副本？'),
-        content: const Text(
-          '会先把现在这份副本归档（在「历史主机数据」里能看到），'
-          '再从电脑重新拉一份完整的。\n\n'
-          '你还没传上去的单不会丢 —— 它们会变成「待重试」，'
-          '需要你在同步队列里确认后再发。',
-          style: TextStyle(height: 1.7),
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('重建'),
-          ),
-        ],
-      ),
-    );
-    if (sure != true || !mounted) return;
-    // 归档是 `VACUUM INTO`（提案 63-②），要等；期间把按钮锁住
-    setState(() => _rebuilding = true);
-    int held;
-    try {
-      held = await widget.service.rebuildLocalCopy();
-    } finally {
-      if (mounted) setState(() => _rebuilding = false);
-    }
-    if (!mounted) return;
-    showSnack(
-      context,
-      SnackBar(
-        content: Text(
-          held > 0 ? '本机副本已重建，$held 条未同步的单已挂起；正在从电脑重新拉取' : '本机副本已重建，正在从电脑重新拉取',
-        ),
-        duration: const Duration(seconds: 6),
-      ),
-    );
-    await widget.onSyncNow?.call();
-    if (mounted) setState(() {});
   }
 }
 
