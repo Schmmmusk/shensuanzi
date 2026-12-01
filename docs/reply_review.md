@@ -24113,6 +24113,62 @@ python tool\reconcile_db.py --db D:\shensuanzi\perfbench.db --json D:\shensuanzi
 - `docs/界面精修后截图/20261130-设置-数据子页-卡片分组.png`
 - `docs/界面精修后截图/20261130-帮助-FAQ子页.png`
 
+---
+
+### 一百五十七、2026-12-01 **移动端 UI 专项：商品格重叠 / 库存页 FAB / 键盘遮挡 / 弹窗宽度**
+
+> 真机（Android）验收反馈四项。E7（pickDirectory）与 E10（返回不关服务）**实测无问题**。
+
+#### ① 致命 Bug：商品格「商品」压着「点此选商品」
+
+**根因**（不是宽度不够，也不是没包 `Expanded`）：
+`LineProductCell` 的手机分支是
+`InputDecorator(isEmpty: true, labelText: '商品 *', child: Text('点此选商品'))`。
+`isEmpty` 为真时 **label 内联绘制**，而 child 里也画了一行字 ⇒ 两段文字叠在同一处。
+
+**修法**：`isEmpty` 恒为 `false`（label 永远浮动），占位文字交给 child 并染 `hintColor`
+—— 与数量/单价那两格（`labelText` 浮动）视觉统一。
+
+**验证**：`sale_page_test` 的 QueueSink 用例新增**几何断言**
+（label 底边 ≤ 占位文字顶边、占位不越出 400 px 屏），实测通过。
+该单元格是 `LineProductCell`（三页共用）⇒ 一处修复覆盖销售/采购/送货。
+截图：`docs/界面精修后截图/20261201-三页商品格-手机分支.png`（三个 keyPrefix 并列）。
+
+#### ② 库存页：新建商品改 FAB
+
+| 改动 | 说明 |
+|---|---|
+| 新建商品 | 从头部按钮组移出 → **右下角 `FloatingActionButton.extended`**（Key `stock-create-product` 不变） |
+| 导出库存 / 重新清点 | 仍留右对齐组；手机壳收紧内边距（`horizontal: 8`、高 40、`shrinkWrap`），**保留文字不换图标** |
+| 列表底部 | 有 FAB 时留 96 px，最后一行不被盖住 |
+
+⚠️ 踩到纪律 16：`buildList` 是**局部函数**，我先把 `showCreateFab` 写在它后面 ⇒
+「引用先于声明」编译不过；已把声明提前。
+
+#### ③ 键盘遮挡：**三页实测已达标，未改代码**
+
+新增三条用例（400×800 + `viewInsets.bottom = 320`）：
+滚到 `sale-save` / `purchase-save` / `delivery-save`，断言按钮底边 ≤ 键盘顶边，并真的 `tap` 一次。
+**三条全过** —— 说明 `Scaffold` 的 `resizeToAvoidBottomInset` + 页内滚动已经兜住，
+不需要额外加底部 padding。
+
+#### ④ AppDialog：窄屏宽度钉 85%
+
+`AlertDialog` 原来 `insetPadding` 两边各 40；现在 **屏宽 < 600 时**改为两侧各 7.5%
+（= 宽度 85%），桌面（≥600）保持原样 —— 零变化。
+
+**没有**强制 `scrollable: true`：实测把内容塞进 `SingleChildScrollView` 会让
+`recovery_dialog`（内容本身是 ListView）在 intrinsic 测量阶段抛 **8 个 RenderFlex 异常**。
+需要内部滚动的长表单（如 `product_form_dialog`）**本来就**自带 `SingleChildScrollView`，
+所以"内容超高可滚"这条已满足；`scrollable` 仍由了解内容的调用方显式传。
+
+#### ⑤ 门禁
+
+`flutter analyze lib test` **0 issues** · root `flutter test` **694** 全过（原 691，+3 键盘用例）。
+
+**真机待办**：键盘遮挡我只能用 `viewInsets` 模拟证明（Flutter 测试无真实 IME），
+请你在手机上点一下商品名输入框，确认「保存」在键盘上方仍可见可点。
+
 
 
 

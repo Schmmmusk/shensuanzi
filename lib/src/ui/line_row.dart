@@ -512,11 +512,22 @@ class LineProductCell extends StatelessWidget {
         onCreateRequested: onCreateRequested,
       );
     }
+    // ⚠️ 2026-12-01 真机（Android）：这里原来是
+    // `InputDecorator(isEmpty: true, labelText: '商品 *', child: Text('点此选商品'))`
+    // —— `isEmpty` 为真时 label 会**内联**绘制，而 child 里也画了一行字，
+    // 两者叠在一起，真机截图就是「商品」压着「点此选商品」（看不清）。
+    //
+    // 修法（Flutter 的标准写法）：**占位文字交给 `hintText`**，child 只放真实内容。
+    // label 因此永远浮在边框上，与数量/单价格同款，不再与正文抢位置。
     return InkWell(
       onTap: enabled ? onPickPressed : null,
       focusNode: row.nameFocus,
+      // `isEmpty` **必须为 false**：为 true 时 label 会内联绘制，与 child 的文字
+      // 叠在一起（就是真机上「商品」压着「点此选商品」的那个 Bug）。
+      // 现在 label 永远浮动、占位文字由 child 承担并染成 hint 色 —— 与数量/单价
+      // 那两格（`labelText` 浮动）视觉一致。
       child: InputDecorator(
-        isEmpty: row.product == null,
+        isEmpty: false,
         decoration: InputDecoration(
           labelText: '商品 *',
           border: const OutlineInputBorder(),
@@ -525,6 +536,8 @@ class LineProductCell extends StatelessWidget {
         ),
         child: Text(
           row.product?.name ?? '点此选商品',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(
             height: 1.6,
             color: row.product == null

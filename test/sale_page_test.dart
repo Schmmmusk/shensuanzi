@@ -1602,6 +1602,27 @@ void main() {
         reason: '② 队列出口建不了主数据 —— 放开手打只会「填了名字存不进去」',
       );
       expect(find.text('点此选商品'), findsOneWidget, reason: '② 手机端保持原样');
+
+      // 2026-12-01（真机 Bug）：这里原来 label 内联 + child 文字叠在一起
+      // ⇒ 真机看到「商品」压着「点此选商品」。现在 label 浮动、占位交给 hint。
+      // 判据用**几何**：label 的底边必须在 hint 的顶边之上（不许重叠）。
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpAndSettle();
+
+      final Rect label = tester.getRect(find.text('商品 *'));
+      final Rect hint = tester.getRect(find.text('点此选商品'));
+      expect(
+        label.bottom,
+        lessThanOrEqualTo(hint.top + 0.5),
+        reason: 'label 与占位文字重叠 ⇒ 真机上「商品」压着「点此选商品」',
+      );
+      expect(
+        hint.right,
+        lessThanOrEqualTo(400),
+        reason: '占位文字跑出屏幕',
+      );
     });
   });
 
@@ -1939,6 +1960,46 @@ void main() {
       );
     });
   });
+  // 2026-12-01（真机·Android 专项）：软键盘弹起时，底部的「保存」必须还能滚到并点到。
+  //
+  // 判据用**几何**（键盘顶边 = 屏高 − viewInsets.bottom）：
+  // 保存按钮的底边不许越过键盘顶边，且 `tap` 必须真的命中它。
+  testWidgets('键盘弹起（320 px）时「保存」仍可滚到并点中', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(page(mobileShell: true));
+    await tester.pumpAndSettle();
+
+    // 模拟键盘（物理像素 = 逻辑像素，DPR=1）
+    tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+    addTearDown(() => tester.view.resetViewInsets());
+    await tester.pumpAndSettle();
+
+    final Finder save = find.byKey(const Key('sale-save'));
+    // 先把焦点放进商品名（真机上这一步就会弹键盘）
+    await tester.tap(find.byKey(const Key('sale-product-name')));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      save,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    final double keyboardTop = 800 - 320;
+    expect(
+      tester.getRect(save).bottom,
+      lessThanOrEqualTo(keyboardTop + 0.5),
+      reason: '保存按钮被键盘挡住 ⇒ 用户点不到',
+    );
+    // 点得到才算数（不可见时 tap 会抛）
+    await tester.tap(save, warnIfMissed: false);
+    await tester.pumpAndSettle();
+  });
+
 }
 
 /// 只用来数 `stockSnapshot()` 被调了几次（性能回归的机械判据）

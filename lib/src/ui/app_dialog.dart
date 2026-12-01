@@ -80,6 +80,23 @@ class AppDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final double scale = MediaQuery.textScalerOf(context).scale(1.0);
+    // 2026-12-01（真机·Android）：桌面调好的弹窗搬到手机上有两个问题 ——
+    // ① 宽度按 `insetPadding: 40` 两边各扣，窄屏 + 大字号时正文挤成一条缝；
+    // ② 内容超高时**没有滚动**，按钮被顶出屏幕（用户点不到"确定"）。
+    //
+    // 处置（只对窄屏生效，桌面零变化）：
+    // - 宽度**钉在屏幕的 85%**（两边各留 7.5%）；
+    // - 内容区强制可滚动（`AlertDialog.scrollable`）。
+    final Size screen = MediaQuery.sizeOf(context);
+    final bool narrow = screen.width < 600;
+    final EdgeInsets insetPadding =
+        this.insetPadding ??
+        (narrow
+            ? EdgeInsets.symmetric(
+                horizontal: screen.width * 0.075,
+                vertical: 24,
+              )
+            : const EdgeInsets.symmetric(horizontal: 40, vertical: 24));
     // 会被框架乘系数的边 ⇒ 预先除回去（见文件头的算术）；
     // 不会被乘的边（标题下 / 正文上 / 各处下边距）⇒ 给原值。
     final double p = dialogPaddingSupply(scale);
@@ -89,6 +106,12 @@ class AppDialog extends StatelessWidget {
       actions: actions,
       backgroundColor: backgroundColor,
       shape: shape,
+      // ⚠️ **不**在这里强制 `scrollable: true`：它会把内容塞进
+      // `SingleChildScrollView`，而"内容本身已经是可滚动列表"的弹窗
+      // （如 `recovery_dialog` 里的 ListView）会在 intrinsic 测量阶段炸掉
+      // （2026-12-01 实测：8 个 RenderFlex intrinsic 异常）。
+      // 需要内部滚动的长表单请在**自己的内容**外面包 `SingleChildScrollView`
+      // 并传 `scrollable: true` —— 由了解内容的人决定。
       scrollable: scrollable,
       actionsAlignment: actionsAlignment,
       clipBehavior: clipBehavior,

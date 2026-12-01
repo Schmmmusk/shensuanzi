@@ -974,6 +974,14 @@ class _StockPageState extends State<StockPage> {
     // `SingleChildScrollView + Column(for … 全部商品)` 一次性 build 全部行。
     // 2026-11-25（批 B·1 续）：宽屏内容上限 1080 —— 与概览 / 单据 / 商品同款：
     // 滚动体全宽（滚轮处处有效），居中靠视口内补白。
+    // #27 批 2（2026-10-17 裁定乙）：手机壳专属的「新建商品」快速建档入口。
+    // 2026-12-01（真机）：从头部按钮组搬成**右下角 FAB** —— 头部塞三个按钮
+    // 时它被挤到第二行（截图 3），而"新建"是这一页最重的写操作，值得独立位置。
+    final bool showCreateFab =
+        widget.mobileShell &&
+        widget.canCreateProducts &&
+        widget.masterDataSink != null;
+
     Widget buildList(double inset) => CustomScrollView(
       slivers: <Widget>[
         SliverPadding(
@@ -1022,6 +1030,17 @@ class _StockPageState extends State<StockPage> {
                         if (canStocktake)
                           TextButton.icon(
                             key: const Key('stock-open-entry'),
+                            // 2026-12-01：手机上行内空间紧 ⇒ 收紧内边距（不变小到难点）
+                            style: widget.mobileShell
+                                ? TextButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                    minimumSize: const Size(0, 40),
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  )
+                                : null,
                             // 2026-10-20（§CV·七十八）：手机端**也能清点** —— 清点单走
                             // 单据通道入队，差额由主机算（客户端零规则）。原引导删除。
                             //
@@ -1034,19 +1053,10 @@ class _StockPageState extends State<StockPage> {
                             ),
                             label: Text(hasAnyLedger ? '重新清点' : '录入现有货物'),
                           ),
-                        // #27 批 2（2026-10-17 裁定乙）：库存页的「新建商品」= **补充
-                        // 快速建档入口**（手机壳专属；桌面建档在「商品」页，期初在同页
-                        // 「录入现有货物」）。手机壳 ⇒ 对话框带「当前库存」字段（#31
-                        // stocktake 通路）。桌面不显示 ⇒ 不存在「桌面带库存走什么通路」。
-                        if (widget.mobileShell &&
-                            widget.canCreateProducts &&
-                            widget.masterDataSink != null)
-                          OutlinedButton.icon(
-                            key: const Key('stock-create-product'),
-                            onPressed: () => _createProduct(context),
-                            icon: const Icon(Icons.add, size: 18),
-                            label: const Text('新建商品'),
-                          ),
+                        // 2026-12-01（真机）：**「新建商品」不在这里了** ——
+                        // 它和导出/清点挤在同一行，手机上被挤到第二行（截图 3）。
+                        // 现在它是右下角的 FAB（见 `_canCreateProduct` 与 Scaffold），
+                        // 这一组只留两个"看/查"动作，右对齐、紧凑。
                       ],
                     ),
                   ],
@@ -1206,11 +1216,20 @@ class _StockPageState extends State<StockPage> {
               delta: widget.stockDelta,
             ),
           ),
-        const SliverToBoxAdapter(child: SizedBox(height: 24)),
+        // 有 FAB 时多留一段，别让最后一行被它盖住（2026-12-01）
+        SliverToBoxAdapter(child: SizedBox(height: showCreateFab ? 96 : 24)),
       ],
     );
 
     return Scaffold(
+      floatingActionButton: showCreateFab
+          ? FloatingActionButton.extended(
+              key: const Key('stock-create-product'),
+              onPressed: () => _createProduct(context),
+              icon: const Icon(Icons.add),
+              label: const Text('新建商品'),
+            )
+          : null,
       body: SafeArea(
         child: LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) =>

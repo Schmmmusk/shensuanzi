@@ -731,4 +731,34 @@ void main() {
       }
     });
   });
+  // 2026-12-01（真机·Android）：软键盘弹起时底部「保存」仍可滚到并点中
+  testWidgets('键盘弹起（320 px）时「保存」仍可滚到并点中', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(page());
+    await tester.pumpAndSettle();
+
+    tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+    addTearDown(() => tester.view.resetViewInsets());
+    await tester.pumpAndSettle();
+
+    final Finder save = find.byKey(const Key('purchase-save'));
+    await tester.scrollUntilVisible(
+      save,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.getRect(save).bottom,
+      lessThanOrEqualTo(800 - 320 + 0.5),
+      reason: '保存按钮被键盘挡住 ⇒ 用户点不到',
+    );
+    await tester.tap(save, warnIfMissed: false);
+    await tester.pumpAndSettle();
+  });
+
 }
