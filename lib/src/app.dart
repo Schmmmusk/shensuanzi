@@ -29,6 +29,8 @@ import 'dart:async';
 import 'dart:io' show Directory, File, Platform;
 import 'dart:isolate';
 
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:path/path.dart' as p;
@@ -2222,6 +2224,10 @@ class _ShensuanziAppState extends State<ShensuanziApp>
     return MaterialApp(
       title: '神算子',
       debugShowCheckedModeBanner: false,
+      // 2026-12-01（用户反馈）：Windows 上「最近 30 天」那排横向卡片**鼠标拖不动** ——
+      // 桌面默认的 `ScrollBehavior` 只认滚轮/触控板，不把鼠标左键当拖拽。
+      // 全局放开这一条（顺带修好所有横向列表），桌面/移动共用同一份行为。
+      scrollBehavior: const AppScrollBehavior(),
       // **应用级 SnackBar 出口**（2026-11-10 真机 P1）：备份/导出这类
       // 「跑十几秒、用户一定会切走」的动作，结果通知不能绑在某个页面的 context 上
       // —— 页面一 dispose，「成功了」就永远不出现。见 `ui/notice.dart` 的 `showAppSnack`。
@@ -2802,3 +2808,21 @@ Future<DataMigrationResult> _runMigrationInIsolate(
     onProgress: (MigrationProgress value) => progressSend.send(value),
   ),
 );
+
+/// 全局滚动行为：**允许鼠标左键拖拽**（Windows 桌面默认不允许）。
+///
+/// 只放开拖拽设备类型，滚动条与物理效果沿用 Material 默认 ——
+/// 不复制整套 `ScrollBehavior`，避免和框架版本漂移。
+class AppScrollBehavior extends MaterialScrollBehavior {
+  const AppScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => <PointerDeviceKind>{
+    PointerDeviceKind.touch,
+    PointerDeviceKind.mouse,
+    PointerDeviceKind.trackpad,
+    PointerDeviceKind.stylus,
+    PointerDeviceKind.invertedStylus,
+    PointerDeviceKind.unknown,
+  };
+}

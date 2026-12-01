@@ -1143,18 +1143,42 @@ class _SalePageState extends State<SalePage> {
                       ),
                       const SizedBox(height: 16),
                       KeyedSubtree(key: _remarkKey, child: _remarkField()),
-                      const SizedBox(height: 24),
-                      _actions(theme),
+                      // 2026-12-01（真机 P0）：**手机上保存按钮不再放在滚动内容里** ——
+                      // 用户实测「弹起键盘后根本看不到、按不到保存」（它被商品选择器
+                      // 与输入法盖住）。桌面保持原位（滚到底就是它，肌肉记忆不变）。
+                      if (!widget.mobileShell) ...<Widget>[
+                        const SizedBox(height: 24),
+                        _actions(theme),
+                      ] else
+                        const SizedBox(height: 96),
                     ],
                   ),
                 ),
               ),
+              // 手机：动作条**钉在页底**（`bottomNavigationBar` 会在键盘上方，
+              // 不随内容滚走）。这就是「开单永远点得到保存」的保证。
+              bottomNavigationBar: widget.mobileShell
+                  ? _stickyActions(theme)
+                  : null,
             ),
           ),
         ),
       ),
     );
   }
+
+  /// 手机端的动作条：白底 + 上边框，永远在屏幕（或键盘）上方。
+  Widget _stickyActions(ThemeData theme) => Material(
+    color: theme.colorScheme.surface,
+    elevation: 8,
+    child: SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+        child: _actions(theme),
+      ),
+    ),
+  );
 
   /// 失败时滚回页顶（用户视线在页底的保存按钮）
   void _scrollToTop() {

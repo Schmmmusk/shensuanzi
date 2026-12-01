@@ -508,12 +508,12 @@ void main() {
     // 标题带「按单据日期」（裁定②：补录单不进今日的口径说明）
     expect(find.text('今日销售（按单据日期）'), findsOneWidget);
 
-    // 快捷入口（裁定③：高频动作）→ 回调收到 destinationId
-    await tester.tap(find.byKey(const Key('overview-go-sale')));
+    // 三步向导（2026-12-01 用户反馈：按先后顺序给入口）→ 回调收到 destinationId
+    await tester.tap(find.byKey(const Key('overview-step-product')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('overview-go-purchase')));
+    await tester.tap(find.byKey(const Key('overview-step-sale')));
     await tester.pumpAndSettle();
-    expect(navigated, <String>['sale', 'purchase']);
+    expect(navigated, <String>['products', 'sale']);
   });
 
   testWidgets('#32：空库（无单据）⇒ 经营块整块不显示（不干扰首次开张）', (WidgetTester tester) async {
@@ -541,9 +541,11 @@ void main() {
     await tester.pumpWidget(page(onNavigate: (_) {}));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('overview-go-sale')), findsOneWidget);
-    expect(find.byKey(const Key('overview-go-purchase')), findsOneWidget);
-    expect(find.byKey(const Key('overview-go-delivery')), findsOneWidget);
+    // 2026-12-01：改成「三步向导」—— 空库里第一步是建商品/录库存，不是开单
+    expect(find.textContaining('第一次开店'), findsOneWidget);
+    expect(find.byKey(const Key('overview-step-product')), findsOneWidget);
+    expect(find.byKey(const Key('overview-step-stock')), findsOneWidget);
+    expect(find.byKey(const Key('overview-step-sale')), findsOneWidget);
   });
 
   // 同一批：「打开文件夹」+「不会上传」承诺（报告 §2.4-5）
@@ -1754,7 +1756,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.byKey(const Key('overview-go-sale')), findsOneWidget);
+    expect(find.byKey(const Key('overview-step-sale')), findsOneWidget);
   });
   // ------------------------------------------------------------ 乙（2026-11-20）
   //

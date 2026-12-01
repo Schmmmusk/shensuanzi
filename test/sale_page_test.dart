@@ -1618,11 +1618,7 @@ void main() {
         lessThanOrEqualTo(hint.top + 0.5),
         reason: 'label 与占位文字重叠 ⇒ 真机上「商品」压着「点此选商品」',
       );
-      expect(
-        hint.right,
-        lessThanOrEqualTo(400),
-        reason: '占位文字跑出屏幕',
-      );
+      expect(hint.right, lessThanOrEqualTo(400), reason: '占位文字跑出屏幕');
     });
   });
 
@@ -1960,6 +1956,35 @@ void main() {
       );
     });
   });
+  // 2026-12-01（真机 P0·用户实测「根本按不到保存」）：手机壳的保存条**钉在页底**，
+  // 键盘弹起时它应该在键盘上方**直接可见**，一次都不用滚。
+  testWidgets('手机壳 + 键盘：保存条无需滚动即可见可点', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(page(mobileShell: true));
+    await tester.pumpAndSettle();
+
+    tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+    addTearDown(() => tester.view.resetViewInsets());
+    await tester.pumpAndSettle();
+
+    final Finder save = find.byKey(const Key('sale-save'));
+    expect(save, findsOneWidget);
+
+    final Rect rect = tester.getRect(save);
+    // 键盘顶边 = 800 − 320 = 480；保存条必须整条在它上面
+    expect(
+      rect.bottom,
+      lessThanOrEqualTo(480 + 0.5),
+      reason: '保存被键盘盖住 ⇒ 手机上开不了单（真机 P0）',
+    );
+    expect(rect.top, greaterThan(0), reason: '保存条不该被挤到屏幕外');
+    await tester.tap(save, warnIfMissed: false);
+    await tester.pumpAndSettle();
+  });
+
   // 2026-12-01（真机·Android 专项）：软键盘弹起时，底部的「保存」必须还能滚到并点到。
   //
   // 判据用**几何**（键盘顶边 = 屏高 − viewInsets.bottom）：
@@ -1999,7 +2024,6 @@ void main() {
     await tester.tap(save, warnIfMissed: false);
     await tester.pumpAndSettle();
   });
-
 }
 
 /// 只用来数 `stockSnapshot()` 被调了几次（性能回归的机械判据）

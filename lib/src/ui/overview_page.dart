@@ -778,45 +778,116 @@ class _OverviewPageState extends State<OverviewPage> {
     }
   }
 
+  /// 「第一次开店？照着做」三步引导（2026-12-01 用户反馈）。
+  ///
+  /// 原来是「要开工？」+ 四个并排按钮（销售/采购/送货/查价）—— 对一个**刚装好、
+  /// 库里是空**的店主来说，第一步根本不是「开单」：没商品、没库存，开单页里
+  /// 连商品都选不出来。真实用户的第一句反馈就是「点了不知道先干什么」。
+  ///
+  /// 现在按**先后顺序**给三步，每步都能直达：
+  /// ① 新建商品 → ② 录入现有货物（期初库存）→ ③ 销售开单。
   Widget _entriesCard(ThemeData theme) {
     if (widget.onNavigate == null) return const SizedBox.shrink();
+
+    Widget step(int n, String title, String hint, String destination, Key key) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: InkWell(
+          key: key,
+          onTap: () => widget.onNavigate!(destination),
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                // 步骤号：做成圆形徽标，扫一眼就是"第几步"
+                Container(
+                  width: 24,
+                  height: 24,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primary,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Text(
+                    '$n',
+                    style: TextStyle(
+                      color: theme.colorScheme.onPrimary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          height: 1.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        hint,
+                        style: TextStyle(
+                          height: 1.5,
+                          fontSize: 12,
+                          color: theme.textTheme.bodySmall?.color,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right, size: 18),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return _bizCard(
       theme,
       key: 'overview-card-entries',
-      title: '要开工？',
+      title: '第一次开店？照着做这三步',
       lines: <Widget>[
-        // 裁定③：入口 = 高频动作（查询类导航已有，不重复）
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: <Widget>[
-            OutlinedButton.icon(
-              key: const Key('overview-go-sale'),
-              onPressed: () => widget.onNavigate!('sale'),
-              icon: const Icon(Icons.point_of_sale_outlined, size: 18),
-              label: const Text('销售开单'),
-            ),
-            OutlinedButton.icon(
-              key: const Key('overview-go-purchase'),
-              onPressed: () => widget.onNavigate!('purchase'),
-              icon: const Icon(Icons.inventory_outlined, size: 18),
-              label: const Text('采购入库'),
-            ),
-            OutlinedButton.icon(
-              key: const Key('overview-go-delivery'),
-              onPressed: () => widget.onNavigate!('delivery'),
-              icon: const Icon(Icons.local_shipping_outlined, size: 18),
-              label: const Text('送货'),
-            ),
-            if (widget.onPriceLookup != null)
-              OutlinedButton.icon(
-                key: const Key('overview-go-price'),
-                onPressed: widget.onPriceLookup,
-                icon: const Icon(Icons.price_check_outlined, size: 18),
-                label: const Text('查价'),
-              ),
-          ],
+        step(
+          1,
+          '先建商品',
+          '把要卖的东西录进去（名称、单位、售价）',
+          'products',
+          const Key('overview-step-product'),
         ),
+        step(
+          2,
+          '录入现有货物',
+          '现在库房里有多少？录一次，之后自动算',
+          'stock',
+          const Key('overview-step-stock'),
+        ),
+        step(
+          3,
+          '开第一单',
+          '卖货 / 进货 / 送货都在这里',
+          'sale',
+          const Key('overview-step-sale'),
+        ),
+        // 查价不属于"开店三步"，但确实是高频动作 —— 收成一行文字按钮挂在末尾，
+        // 不占步骤位置（原来它和三个开单按钮并排，反而干扰了先后顺序）。
+        if (widget.onPriceLookup != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const Key('overview-go-price'),
+              onPressed: widget.onPriceLookup,
+              icon: const Icon(Icons.price_check_outlined, size: 18),
+              label: const Text('查价'),
+            ),
+          ),
       ],
     );
   }

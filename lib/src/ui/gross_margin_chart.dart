@@ -91,10 +91,7 @@ class _GrossMarginChartCardState extends State<GrossMarginChartCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text(
-              '最近 ${widget.days} 天赚了多少',
-              style: theme.textTheme.titleMedium,
-            ),
+            Text('最近 ${widget.days} 天赚了多少', style: theme.textTheme.titleMedium),
             const SizedBox(height: 4),
             Text(
               // 口径写在卡上，用户能自己核对（「不撒谎」的一部分）
@@ -164,8 +161,7 @@ class _GrossMarginChartCardState extends State<GrossMarginChartCard> {
   ///
   /// ⚠️ 「毛利率」对目标用户是黑话 ⇒ 说成「每收 ¥100 大约赚 ¥X」。
   String _summaryText(int margin, int revenue, int activeDays) {
-    final String head =
-        '最近 ${widget.days} 天毛利 ¥${Money.formatGrouped(margin)}';
+    final String head = '最近 ${widget.days} 天毛利 ¥${Money.formatGrouped(margin)}';
     if (revenue <= 0) {
       // 收入 ≤ 0（没卖 / 卖的被退货抵完还倒贴）⇒ 比率没有意义，不能除
       return '$head —— 这段时间卖的钱都被退货抵完了，谈不上赚。';
@@ -175,8 +171,25 @@ class _GrossMarginChartCardState extends State<GrossMarginChartCard> {
     if (margin < 0) {
       // 负毛利要说人话：不是「赚了负的」，是**亏的**；并且给下一步（UI 原则：
       // 错误信息说「怎么办」）
-      return '$head —— 这段时间是亏的（$rate）。'
-          '点开下面的明细，看看是不是哪天盘亏或者退货多了。';
+      //
+      // 2026-12-01（用户反馈）：只给一个负数字，中老年店主会**瞎猜**（以为是软件
+      // 算错了）。这里把亏的原因按**能对得上的口径**拆开：
+      //   毛利 = 卖货本身（收入 − 卖货成本） − 盘亏 + 退货退回成本
+      // 三项相加**恒等于**上面的毛利（同一批行、同一套字段，不另算第二份口径）。
+      int saleGap = 0;
+      int stocktakeLoss = 0;
+      int returnBack = 0;
+      for (final GrossMarginDay p in widget.rows) {
+        saleGap += p.revenueCents - p.saleCostCents;
+        stocktakeLoss += p.stocktakeLossCents;
+        returnBack += -p.returnCostAdjustCents;
+      }
+      final String why =
+          '其中：卖货本身 ¥${Money.formatGrouped(saleGap)}'
+          '，盘亏 ¥${Money.formatGrouped(stocktakeLoss)}'
+          '，退货退回成本 ¥${Money.formatGrouped(returnBack)}'
+          '（三项相加就是上面的数）。';
+      return '$head —— 这段时间是亏的（$rate）。\n$why';
     }
     final int avg = activeDays == 0 ? 0 : (margin / activeDays).round();
     return '$head（$rate），平均每个有生意的日子 ¥${Money.formatGrouped(avg)}。';

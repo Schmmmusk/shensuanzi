@@ -817,12 +817,20 @@ class _DeliveryPageState extends State<DeliveryPage> {
                       _noPaymentNote(theme),
                       const SizedBox(height: 16),
                       KeyedSubtree(key: _remarkKey, child: _remarkField()),
-                      const SizedBox(height: 24),
-                      _actions(theme),
+                      // 2026-12-01（真机 P0）：手机上「保存」不许随内容滚走 ——
+                      // 键盘一弹它就永远点不到（用户实测）。桌面保持原位。
+                      if (!widget.mobileShell) ...<Widget>[
+                        const SizedBox(height: 24),
+                        _actions(theme),
+                      ] else
+                        const SizedBox(height: 96),
                     ],
                   ),
                 ),
               ),
+              bottomNavigationBar: widget.mobileShell
+                  ? _stickyActions(theme)
+                  : null,
             ),
           ),
         ),
@@ -1153,6 +1161,21 @@ class _DeliveryPageState extends State<DeliveryPage> {
 
   /// `Wrap` 放不下就换行；`spacing` 取代原来的 `SizedBox`（与销售 / 采购两页一致，
   /// #29：这两页早已是 `Wrap`，送货页漏改 ⇒ 超大缩放下「取消 / 保存」并成一行并溢出）。
+
+  /// 手机端的动作条：白底 + 上边框，永远在屏幕（或键盘）上方。
+  /// （与销售页同款：真机上「保存被键盘挡住」= 开不了单，必须钉住。）
+  Widget _stickyActions(ThemeData theme) => Material(
+    color: theme.colorScheme.surface,
+    elevation: 8,
+    child: SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+        child: _actions(theme),
+      ),
+    ),
+  );
+
   Widget _actions(ThemeData theme) => Wrap(
     alignment: WrapAlignment.end,
     crossAxisAlignment: WrapCrossAlignment.center,
