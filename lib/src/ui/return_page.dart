@@ -512,6 +512,14 @@ class _ReturnPageState extends State<ReturnPage> {
         (byPackage && quota.packageSize != null && quota.packageSize! > 0)
         ? quota.packageSize
         : null;
+    // ⚠️ 2026-12-02（真机复测）：防呆判据**不能**用上面那个 `size` —— 它依赖
+    // "当前单位是不是包装"，而"剩余不足一箱"时当前单位已经被回落成「盒」，
+    // 于是 `size == null` ⇒ `canPickPackage == true` ⇒ 橙色字永远不出现、
+    // 「箱」也变成可点（点了又被回落，看着像点不动）。
+    // 这里改用**商品自己的包装换算率**，与当前单位无关。
+    final int? pkgSize = (quota.packageSize ?? 0) > 0
+        ? quota.packageSize
+        : null;
     String? boxGuide;
     if (byPackage) {
       final String pkg = unit;
@@ -528,7 +536,8 @@ class _ReturnPageState extends State<ReturnPage> {
       }
     }
     // 剩余可退够不够一整箱（`size == null` ⇒ 没有包装换算，永远可点）
-    final bool canPickPackage = size == null || quota.remainingQuantity >= size;
+    final bool canPickPackage =
+        pkgSize == null || quota.remainingQuantity >= pkgSize;
 
     final Map<ReturnLineField, String>? errors = _invalid == null
         ? null
@@ -584,7 +593,7 @@ class _ReturnPageState extends State<ReturnPage> {
             // 旧裁定 3 是「沿用原单单位，不许切」；用户要求「按箱或按瓶退，
             // 与开单页 1:1」。这里只给**商品的两种真单位**（最小 / 包装），
             // 不提供自由输入 —— 额度判断永远按最小单位，超额照样拦。
-            if ((quota.packageSize ?? 0) > 0 &&
+            if (pkgSize != null &&
                 (quota.packageUnit ?? '').isNotEmpty) ...<Widget>[
               Wrap(
                 spacing: 8,

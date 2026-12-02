@@ -328,6 +328,62 @@ void main() {
     expect(partyLedger.balanceOf(customerId), -25000);
   });
 
+  // 2026-12-02（真机复测）：只剩 6 瓶、1 箱 = 12 瓶 ⇒ 用户不该能选「箱」。
+  // 判据三条：默认停在瓶 / 箱 chip 点不了 / 有橙色说明。
+  testWidgets('剩余不足一整箱 ⇒ 「箱」不可点，并给橙色说明', (WidgetTester tester) async {
+    final Document original = sell3Boxes();
+    // 先退 30 瓶（原单 36），剩 6 瓶
+    returns.create(
+      ReturnDraft(
+        refDocId: original.id,
+        originalDocType: original.docType,
+        partyId: original.partyId,
+        partyName: '',
+        lines: <ReturnLineDraft>[
+          ReturnLineDraft(
+            productId: productId,
+            productName: '蒙牛纯牛奶',
+            quantity: '30',
+            amount: '625.00',
+            entryUnit: '瓶',
+            baseUnit: '瓶',
+            packageUnit: '箱',
+            packageSize: 12,
+            originalQuantity: 36,
+            originalAmountCents: 75000,
+            originalEntryQuantity: 3,
+          ),
+        ],
+        refunds: const <ReturnRefundDraft>[],
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ReturnPage(original: original, service: returns),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // ① 默认停在「瓶」（箱点不了，别让用户先停在箱上）
+    final ChoiceChip baseChip = tester.widget<ChoiceChip>(
+      find.byKey(Key('return-unit-base-$productId')),
+    );
+    expect(baseChip.selected, isTrue);
+    // ② 「箱」不可点
+    final ChoiceChip pkgChip = tester.widget<ChoiceChip>(
+      find.byKey(Key('return-unit-package-$productId')),
+    );
+    expect(pkgChip.onSelected, isNull, reason: '不足一箱就不该让他点进去填');
+    // ③ 有橙色说明（真机复测：这条曾经因为 size 判据依赖当前单位而永不显示）
+    expect(
+      find.byKey(Key('return-package-blocked-$productId')),
+      findsOneWidget,
+      reason: '必须当面说清「按瓶退」，不能只把按钮变灰',
+    );
+    expect(find.textContaining('不足 1 箱'), findsOneWidget, reason: '文案要能看懂');
+  });
+
   // 2026-12-02（真机 P0）：切到「箱」后提示仍按原单单位算 ⇒ 「填 60 箱 = 60 瓶」。
   // 判据用**屏幕上的字**：必须是 720。
   testWidgets('切到「箱」后换算提示按当前单位算（60 箱 = 720 瓶）', (WidgetTester tester) async {
