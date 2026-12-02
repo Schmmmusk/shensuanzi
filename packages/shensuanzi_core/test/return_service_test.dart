@@ -494,6 +494,27 @@ void main() {
       expect(line(selectedUnit: '箱', quantity: '2').quantityValue, 24);
     });
 
+    test('按箱退货：60 箱 × 12 = 720 盒（真机 P0 的那一笔）', () {
+      final ReturnLineDraft box = ReturnLineDraft(
+        productId: 'p1',
+        productName: '牛奶',
+        quantity: '60',
+        amount: '360.00',
+        entryUnit: '盒', // 原单按盒录
+        selectedUnit: '箱', // 用户切到箱
+        baseUnit: '盒',
+        packageUnit: '箱',
+        packageSize: 12,
+        originalQuantity: 6,
+        originalAmountCents: 3000,
+      );
+      expect(
+        box.quantityValue,
+        720,
+        reason: '60 箱 × 12 盒/箱 = 720 盒；绝不能回 60（真机截图里的 bug）',
+      );
+    });
+
     test('落库的 entry_unit 跟着用户选择走', () {
       final ReturnLineDraft chosen = line(selectedUnit: '瓶', quantity: '5');
       expect(chosen.selectedUnit, '瓶');

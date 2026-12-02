@@ -161,7 +161,9 @@ class _ReturnPageState extends State<ReturnPage> {
             amount: _amount[pid]!.text,
             entryUnit: _quotas[pid]!.entryUnit,
             // 2026-12-02：用户在本页选的单位（null = 沿用原单单位）
-            selectedUnit: _unit[pid],
+            // ⚠️ 用 `_unitFor`（已做过"不足一箱回落基础单位"），否则会把
+            // 用户点过但用不了的「箱」传下去、按 12 倍算。
+            selectedUnit: _unitFor(pid),
             // B-4：原单行录入量 —— 退货换算按原单比例（档案改包装不影响）
             originalEntryQuantity: _quotas[pid]!.originalEntryQuantity,
             baseUnit: _quotas[pid]!.baseUnit,
@@ -197,12 +199,15 @@ class _ReturnPageState extends State<ReturnPage> {
 
   /// 切换这一行的退货单位：数量原文**保留**，重算最小单位与默认金额。
   void _pickUnit(String pid, String? unit) {
-    setState(() {
-      _unit[pid] = unit;
-      // 换了单位 ⇒ 用户之前手改的金额不再对应这个数量，重新按比例预填
-      _amountTouched.remove(pid);
-    });
-    _onQtyChanged(pid, _qty[pid]!.text);
+    setState(() => _unit[pid] = unit);
+    // 2026-12-02（用户裁定 ②）：与开单页同一条铁律 ——
+    // **没手改过金额** ⇒ 按新单位的换算重算；**手改过** ⇒ 保留用户的值，
+    // 只让数量/换算提示跟着变（不把他的数悄悄换掉）。
+    if (!_amountTouched.contains(pid)) {
+      _onQtyChanged(pid, _qty[pid]!.text);
+    } else {
+      setState(() {});
+    }
   }
 
   void _onQtyChanged(String pid, String text) {
@@ -216,7 +221,7 @@ class _ReturnPageState extends State<ReturnPage> {
       quantity: text,
       amount: _amount[pid]!.text,
       entryUnit: quota.entryUnit,
-      selectedUnit: _unit[pid],
+      selectedUnit: _unitFor(pid),
       originalEntryQuantity: quota.originalEntryQuantity,
       baseUnit: quota.baseUnit,
       packageUnit: quota.packageUnit,
@@ -475,11 +480,29 @@ class _ReturnPageState extends State<ReturnPage> {
     );
   }
 
+  /// 这一行**实际生效**的单位 = 用户选择（或原单单位），但**不足一整箱时强制回基础单位**。
+  ///
+  /// 判据：`剩余可退 < 包装换算率` ⇒ 用户根本退不了整箱，让他停在「箱」上只会
+  /// "填完再被红字打回"（2026-12-02 真机）。
+  String _unitFor(String pid) {
+    final ReturnQuota? quota = _quotas[pid];
+    if (quota == null) return '';
+    final String base = quota.baseUnit ?? '';
+    final String pkg = quota.packageUnit ?? '';
+    final int? size = (quota.packageSize ?? 0) > 0 ? quota.packageSize : null;
+    final String candidate = _unit[pid] ?? quota.entryUnit ?? base;
+    if (size != null && candidate == pkg && quota.remainingQuantity < size) {
+      return base;
+    }
+    return candidate;
+  }
+
   Widget _lineCard(ThemeData theme, String pid) {
     final ReturnQuota quota = _quotas[pid]!;
-    // 2026-12-02：单位可切换（新裁定）—— 默认仍是原单单位
-    final String unit = _unit[pid] ?? quota.entryUnit ?? quota.baseUnit ?? '';
     final String baseUnit = quota.baseUnit ?? '';
+    // 2026-12-02（真机防呆）：原单按「箱」录、但剩余不足一箱时默认落到「盒」——
+    // 否则一进页面就停在"箱"上，用户照着填再被打回（见 `_unitFor`）。
+    final String unit = _unitFor(pid);
     final String baseSuffix = baseUnit.isEmpty ? '' : ' $baseUnit';
     // 录入单位是包装（≠ 基本单位）⇒ 输入按「箱」、配额数字按「瓶」——
     // 两者必须分开说清（§BI·二·补 3：曾把瓶数缀「箱」，用户被误导填 120）。
@@ -504,6 +527,9 @@ class _ReturnPageState extends State<ReturnPage> {
                   '最多可退 $whole $pkg（余 $rest$baseSuffix 不足一箱）。';
       }
     }
+    // 剩余可退够不够一整箱（`size == null` ⇒ 没有包装换算，永远可点）
+    final bool canPickPackage = size == null || quota.remainingQuantity >= size;
+
     final Map<ReturnLineField, String>? errors = _invalid == null
         ? null
         : _errorsByProduct[pid];
@@ -513,7 +539,10 @@ class _ReturnPageState extends State<ReturnPage> {
         ? null
         : toBaseQuantity(
             entryQuantity: liveQty,
-            entryUnit: quota.entryUnit,
+            // ⚠️ 2026-12-02（真机 P0）：这里原来传的是 `quota.entryUnit`（**原单**单位），
+            // 用户切到「箱」后提示仍按原单的「盒」算 ⇒ 「填 60 箱 = 60 盒」。
+            // 必须传**当前选中的单位**（`unit`），60 箱 × 12 = 720 盒。
+            entryUnit: unit,
             baseUnit: quota.baseUnit ?? '',
             packageUnit: quota.packageUnit,
             packageSize: quota.packageSize,
@@ -566,15 +595,32 @@ class _ReturnPageState extends State<ReturnPage> {
                     selected: unit == (quota.baseUnit ?? ''),
                     onSelected: (_) => _pickUnit(pid, quota.baseUnit),
                   ),
+                  // 2026-12-02（真机防呆）：剩余可退 **不足一整箱** ⇒ 禁用「箱」。
+                  // 不禁用的话用户能填 60 箱，再被红字打回来 —— 那是"先让他犯错"。
+                  // 现在点不了，并且下面直接说清楚"按盒退"。
                   ChoiceChip(
                     key: Key('return-unit-package-$pid'),
                     label: Text(quota.packageUnit ?? ''),
                     selected: unit == (quota.packageUnit ?? ''),
-                    onSelected: (_) => _pickUnit(pid, quota.packageUnit),
+                    onSelected: canPickPackage
+                        ? (_) => _pickUnit(pid, quota.packageUnit)
+                        : null,
                   ),
                 ],
               ),
               const SizedBox(height: 6),
+              if (!canPickPackage)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(
+                    '剩余可退数量不足 1 ${quota.packageUnit}，请按【${quota.baseUnit ?? ''}】退货',
+                    key: Key('return-package-blocked-$pid'),
+                    style: const TextStyle(
+                      height: 1.6,
+                      color: AppColors.warningOrange,
+                    ),
+                  ),
+                ),
             ],
             Row(
               children: <Widget>[

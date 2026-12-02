@@ -964,6 +964,22 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
                         ),
                       ),
                     ),
+                  // 2026-12-02（用户裁定 ③）：**每一行的增减原因**要看得见。
+                  // 盘点时填「破损 / 自用 / 被偷」，回看这张单必须能对上"为什么少了 12 件"。
+                  // 空 = 没填 ⇒ 整行不出现（不占位、不说"无"）。
+                  if ((_lines[i].remark ?? '').trim().isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        '原因：${_lines[i].remark!.trim()}',
+                        key: Key('doc-line-remark-$i'),
+                        style: TextStyle(
+                          height: 1.6,
+                          fontSize: 12,
+                          color: theme.textTheme.bodySmall?.color,
+                        ),
+                      ),
+                    ),
                   // §审查 OBS-09②：盘点单要看得见「盘之前是多少、差多少」——
                   // 只有实盘数的话，用户没法判断这次盘点动了什么
                   if (_stockFlow.isNotEmpty) _stocktakeDiffLine(theme, i),

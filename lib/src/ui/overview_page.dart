@@ -763,7 +763,7 @@ class _OverviewPageState extends State<OverviewPage> {
                 data == null &&
                 !_pending) ...<Widget>[
               const SizedBox(height: 12),
-              _entriesCard(theme),
+              _entriesCard(theme, hasDocuments: false),
             ],
             // 提案 61 决策 4：**空库也要能看见缺货榜 / 引导卡**。
             // 这一条不依赖任何单据 —— 刚建了商品、设了安全库存还没开过单的店，
@@ -853,9 +853,64 @@ class _OverviewPageState extends State<OverviewPage> {
     );
   }
 
-  Widget _entriesCard(ThemeData theme) {
+  /// **两张入口卡的分发点**（2026-12-02 用户裁定：按库里有没有东西动态切换）。
+  ///
+  /// | 条件 | 显示 |
+  /// |---|---|
+  /// | 商品数 = 0 **且** 单据数 = 0 | 「第一次开店？照着做这三步」 |
+  /// | 只要有任何商品或单据 | 「要开工？」快捷入口（销售/采购/送货/查价） |
+  ///
+  /// ⚠️ 两边都要看：只判单据会让"刚建完商品还没开单"的店又被教一遍"先建商品"；
+  /// 只判商品会让"只做过期初盘点"的店看不到开工入口。
+  Widget _entriesCard(ThemeData theme, {required bool hasDocuments}) {
     if (widget.onNavigate == null) return const SizedBox.shrink();
+    final int productCount = widget.products?.listForExport().length ?? 0;
+    if (productCount == 0 && !hasDocuments) return _firstRunCard(theme);
+    return _quickStartCard(theme);
+  }
 
+  /// **已经开张**：「要开工？」快捷入口（2026-10-22 那版四按钮，原样保留）。
+  Widget _quickStartCard(ThemeData theme) => _bizCard(
+    theme,
+    key: 'overview-card-entries',
+    title: '要开工？',
+    lines: <Widget>[
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: <Widget>[
+          OutlinedButton.icon(
+            key: const Key('overview-go-sale'),
+            onPressed: () => widget.onNavigate!('sale'),
+            icon: const Icon(Icons.point_of_sale_outlined, size: 18),
+            label: const Text('销售开单'),
+          ),
+          OutlinedButton.icon(
+            key: const Key('overview-go-purchase'),
+            onPressed: () => widget.onNavigate!('purchase'),
+            icon: const Icon(Icons.inventory_outlined, size: 18),
+            label: const Text('采购入库'),
+          ),
+          OutlinedButton.icon(
+            key: const Key('overview-go-delivery'),
+            onPressed: () => widget.onNavigate!('delivery'),
+            icon: const Icon(Icons.local_shipping_outlined, size: 18),
+            label: const Text('送货'),
+          ),
+          if (widget.onPriceLookup != null)
+            OutlinedButton.icon(
+              key: const Key('overview-go-price'),
+              onPressed: widget.onPriceLookup,
+              icon: const Icon(Icons.price_check_outlined, size: 18),
+              label: const Text('查价'),
+            ),
+        ],
+      ),
+    ],
+  );
+
+  /// 空店：三步引导（原 `_entriesCard` 的主体，逐字未改）
+  Widget _firstRunCard(ThemeData theme) {
     Widget step(int n, String title, String hint, String destination, Key key) {
       return Padding(
         padding: const EdgeInsets.only(bottom: 6),
@@ -1107,7 +1162,7 @@ class _OverviewPageState extends State<OverviewPage> {
           careCard,
           if (widget.onNavigate != null) ...<Widget>[
             const SizedBox(height: 10),
-            _entriesCard(theme),
+            _entriesCard(theme, hasDocuments: true),
           ],
         ],
       );
@@ -1128,7 +1183,7 @@ class _OverviewPageState extends State<OverviewPage> {
               careCard,
               if (widget.onNavigate != null) ...<Widget>[
                 const SizedBox(height: 10),
-                _entriesCard(theme),
+                _entriesCard(theme, hasDocuments: true),
               ],
             ],
           );
@@ -1140,7 +1195,7 @@ class _OverviewPageState extends State<OverviewPage> {
             const SizedBox(width: 12),
             Expanded(child: careCard),
             const SizedBox(width: 12),
-            Expanded(child: _entriesCard(theme)),
+            Expanded(child: _entriesCard(theme, hasDocuments: true)),
           ],
         );
       },

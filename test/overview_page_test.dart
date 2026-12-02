@@ -13,7 +13,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shensuanzi/src/ui/overview_page.dart';
@@ -511,12 +510,15 @@ void main() {
     // 标题带「按单据日期」（裁定②：补录单不进今日的口径说明）
     expect(find.text('今日销售（按单据日期）'), findsOneWidget);
 
-    // 三步向导（2026-12-01 用户反馈：按先后顺序给入口）→ 回调收到 destinationId
-    await tester.tap(find.byKey(const Key('overview-step-product')));
+    // 已有单据 ⇒ **不是**新店 ⇒ 显示「要开工？」快捷入口（2026-12-02 动态切换）
+    expect(find.text('要开工？'), findsOneWidget);
+    expect(find.byKey(const Key('overview-step-product')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('overview-go-sale')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('overview-step-sale')));
+    await tester.tap(find.byKey(const Key('overview-go-purchase')));
     await tester.pumpAndSettle();
-    expect(navigated, <String>['products', 'sale']);
+    expect(navigated, <String>['sale', 'purchase']);
   });
 
   testWidgets('#32：空库（无单据）⇒ 经营块整块不显示（不干扰首次开张）', (WidgetTester tester) async {
@@ -2090,5 +2092,4 @@ void main() {
     final Rect firstCard = tester.getRect(find.byType(Card).first);
     expect(firstCard.left, closeTo(16, 1), reason: '窄屏不该出现"为了 1080 而浪费边距"');
   });
-
 }

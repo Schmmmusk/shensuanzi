@@ -328,6 +328,31 @@ void main() {
     expect(partyLedger.balanceOf(customerId), -25000);
   });
 
+  // 2026-12-02（真机 P0）：切到「箱」后提示仍按原单单位算 ⇒ 「填 60 箱 = 60 瓶」。
+  // 判据用**屏幕上的字**：必须是 720。
+  testWidgets('切到「箱」后换算提示按当前单位算（60 箱 = 720 瓶）', (WidgetTester tester) async {
+    final Document original = sell3Boxes();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ReturnPage(original: original, service: returns),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 原单就是按箱录的 ⇒ 默认已在「箱」；先确保选的是箱
+    await tester.tap(find.byKey(Key('return-unit-package-$productId')).first);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(Key('return-qty-$productId')), '60');
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('填 60 箱 = 720 瓶'),
+      findsOneWidget,
+      reason: '60 箱 × 12 瓶 = 720 瓶；提示回 60 就是那个真机 bug',
+    );
+  });
+
   testWidgets('保存成功后**把结果交回上一页**（ReturnSaved，不是 void）', (
     WidgetTester tester,
   ) async {
