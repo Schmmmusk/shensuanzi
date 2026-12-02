@@ -27,6 +27,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'account_hint_dialog.dart';
 import 'app_dialog.dart';
 import 'app_colors.dart';
 import 'package:flutter/services.dart';
@@ -1586,8 +1587,33 @@ class _PayCard extends StatelessWidget {
                       style: const TextStyle(height: 1.6),
                     ),
                   ),
+                // 2026-12-02（用户裁定 ②）：末尾给「+ 添加新账户」入口，
+                // 点击只弹说明（新建走「账户」页），不在本页写主数据。
+                DropdownMenuItem<Account>(
+                  value: addAccountSentinel,
+                  child: Text(
+                    '+ 添加新账户',
+                    style: TextStyle(
+                      height: 1.6,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+                ),
               ],
-              onChanged: enabled ? onAccountChanged : null,
+              onChanged: enabled
+                  ? (Account? value) {
+                      if (value != addAccountSentinel) {
+                        onAccountChanged(value);
+                        return;
+                      }
+                      showAddAccountHint(
+                        context,
+                        hasDraft:
+                            accounts.isNotEmpty ||
+                            pay.amount.text.trim().isNotEmpty,
+                      );
+                    }
+                  : null,
             ),
           ),
         ),

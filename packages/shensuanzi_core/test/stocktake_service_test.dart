@@ -165,6 +165,46 @@ void main() {
       ],
     );
 
+    // ================================================ ④ 增减原因（2026-12-02）
+    //
+    // 用户裁定：原因挂在**行**上（`document_lines.remark`），不是单据备注 ——
+    // 「这箱破了」属于某个商品，写到单据级就丢了审计意义。
+    test('增减原因落到**这一行**的 remark；没填的落 NULL 不是空串', () {
+      service.create(
+        StocktakeDraft(
+          lines: <StocktakeLineDraft>[
+            const StocktakeLineDraft(
+              productId: 'p1',
+              productName: '可乐',
+              quantity: '10',
+              remark: '破损 3 瓶',
+            ),
+            const StocktakeLineDraft(
+              productId: 'p2',
+              productName: '薯片',
+              quantity: '5',
+              remark: '   ',
+            ),
+          ],
+        ),
+        now: t,
+      );
+
+      final Map<String, Object?> p1 = db.raw.select(
+        'SELECT l.remark FROM ${Schema.documentLines} l '
+        'JOIN ${Schema.documents} d ON d.id = l.document_id '
+        "WHERE d.doc_type = 'stocktake' AND l.product_id = 'p1'",
+      ).single;
+      final Map<String, Object?> p2 = db.raw.select(
+        'SELECT l.remark FROM ${Schema.documentLines} l '
+        'JOIN ${Schema.documents} d ON d.id = l.document_id '
+        "WHERE d.doc_type = 'stocktake' AND l.product_id = 'p2'",
+      ).single;
+
+      expect(p1['remark'], '破损 3 瓶');
+      expect(p2['remark'], isNull, reason: '全空白 ⇒ NULL（别写空串，IS NULL 会失效）');
+    });
+
     // ======================================================== P1-1（2026-11-27）
     //
     // 用户裁定先写**能红的**测试：按箱盘 2 箱 ⇒ 库里要有**录入原文**

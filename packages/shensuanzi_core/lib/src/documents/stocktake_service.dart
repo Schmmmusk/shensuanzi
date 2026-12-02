@@ -184,6 +184,9 @@ class StocktakeService {
                 ? null //
                 : line.entryQuantityValue,
             entryUnit: line.entryUnitValue,
+            // 2026-12-02（用户裁定 ④）：增减原因落到**这一行**的 remark。
+            // 空串 ⇒ NULL（别在库里留一堆零长度字符串，`IS NULL` 查询会失效）。
+            remark: line.remark.trim().isEmpty ? null : line.remark.trim(),
           ),
     ];
 

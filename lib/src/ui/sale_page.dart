@@ -22,6 +22,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'account_hint_dialog.dart';
 import 'app_dialog.dart';
 import 'app_colors.dart';
 import 'package:flutter/services.dart';
@@ -2052,8 +2053,34 @@ class _PayCard extends StatelessWidget {
               value: account,
               child: Text(account.name, style: const TextStyle(height: 1.6)),
             ),
+          // 2026-12-02（用户裁定 ②）：下拉末尾给一个「+ 添加新账户」——
+          // 他没有账户时，这里是他唯一能看到"账户从哪来"的地方。
+          // **本页不写账户**：点击只弹说明（新建走「账户」页），选中态不变。
+          DropdownMenuItem<Account>(
+            value: addAccountSentinel,
+            child: Text(
+              '+ 添加新账户',
+              style: TextStyle(
+                height: 1.6,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+            ),
+          ),
         ],
-        onChanged: enabled ? onAccountChanged : null,
+        onChanged: enabled
+            ? (Account? value) {
+                if (value != addAccountSentinel) {
+                  onAccountChanged(value);
+                  return;
+                }
+                // 选的是「+ 添加新账户」⇒ 只解释，不改这单的账户
+                showAddAccountHint(
+                  context,
+                  hasDraft:
+                      accounts.isNotEmpty || pay.amount.text.trim().isNotEmpty,
+                );
+              }
+            : null,
       ),
     );
 

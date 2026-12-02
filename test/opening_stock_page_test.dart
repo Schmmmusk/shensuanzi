@@ -118,6 +118,9 @@ void main() {
     bool done = false;
     await tester.pumpWidget(page(isFirstTime: true, onDone: () => done = true));
 
+    // 2026-12-02：卡片加了「增减原因」输入框后更高 ⇒ 先把保存滚进视口
+    await tester.ensureVisible(find.byKey(const Key('opening-save')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('opening-save')));
     await tester.pumpAndSettle();
 
@@ -158,6 +161,9 @@ void main() {
     await tester.tap(find.byKey(const Key('opening-add-row')));
     await tester.pumpAndSettle();
     await fillRow(tester, row: 1, productName: '薯片', qty: '5');
+    // 2026-12-02：卡片加了「增减原因」输入框后更高 ⇒ 先把保存滚进视口
+    await tester.ensureVisible(find.byKey(const Key('opening-save')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('opening-save')));
     await tester.pumpAndSettle();
 
@@ -179,6 +185,9 @@ void main() {
     );
 
     await fillRow(tester, row: 0, productName: '可乐', qty: '10');
+    // 2026-12-02：卡片加了「增减原因」输入框后更高 ⇒ 先把保存滚进视口
+    await tester.ensureVisible(find.byKey(const Key('opening-save')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('opening-save')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('opening-confirm')));
@@ -199,6 +208,9 @@ void main() {
     await tester.tap(find.byKey(const Key('opening-add-row')));
     await tester.pumpAndSettle();
     await fillRow(tester, row: 1, productName: '可乐', qty: '20');
+    // 2026-12-02：卡片加了「增减原因」输入框后更高 ⇒ 先把保存滚进视口
+    await tester.ensureVisible(find.byKey(const Key('opening-save')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('opening-save')));
     await tester.pumpAndSettle();
 
@@ -258,6 +270,9 @@ void main() {
         page(isFirstTime: true, documentSink: sink, onDone: () => done = true),
       );
       await fillRow(tester, row: 0, productName: '可乐', qty: '7');
+      // 2026-12-02：卡片加了「增减原因」输入框后更高 ⇒ 先把保存滚进视口
+      await tester.ensureVisible(find.byKey(const Key('opening-save')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('opening-save')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('opening-confirm')));
@@ -292,6 +307,9 @@ void main() {
         page(isFirstTime: true, documentSink: sink, onDone: () => done = true),
       );
       await fillRow(tester, row: 0, productName: '可乐', qty: '3');
+      // 2026-12-02：卡片加了「增减原因」输入框后更高 ⇒ 先把保存滚进视口
+      await tester.ensureVisible(find.byKey(const Key('opening-save')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('opening-save')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('opening-confirm')));
@@ -353,6 +371,9 @@ void main() {
     );
     expect(find.textContaining('将增加 24'), findsOneWidget);
 
+    // 2026-12-02：卡片加了「增减原因」输入框后更高 ⇒ 先把保存滚进视口
+    await tester.ensureVisible(find.byKey(const Key('opening-save')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('opening-save')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('opening-confirm')));

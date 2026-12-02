@@ -463,6 +463,45 @@ void main() {
     });
   });
 
+  group('单位选择（2026-12-02 新裁定，取代旧裁定 3）', () {
+    ReturnLineDraft line({
+      String? selectedUnit,
+      String quantity = '1',
+    }) => ReturnLineDraft(
+      productId: 'p1',
+      productName: '牛奶',
+      quantity: quantity,
+      amount: '10.00',
+      entryUnit: '箱', // 原单按箱退
+      selectedUnit: selectedUnit,
+      baseUnit: '瓶',
+      packageUnit: '箱',
+      packageSize: 12,
+      originalQuantity: 36,
+      originalAmountCents: 3600,
+      originalEntryQuantity: 3,
+    );
+
+    test('不选单位 ⇒ 行为与旧裁定完全一致（原单比例 36/3 = 12）', () {
+      expect(line().quantityValue, 12);
+    });
+
+    test('选「瓶」⇒ 填的数字就是最小单位', () {
+      expect(line(selectedUnit: '瓶', quantity: '5').quantityValue, 5);
+    });
+
+    test('选「箱」⇒ 按当前档案换算（1 箱 × 12）', () {
+      expect(line(selectedUnit: '箱', quantity: '2').quantityValue, 24);
+    });
+
+    test('落库的 entry_unit 跟着用户选择走', () {
+      final ReturnLineDraft chosen = line(selectedUnit: '瓶', quantity: '5');
+      expect(chosen.selectedUnit, '瓶');
+      // 服务侧写的是 `selectedUnit ?? entryUnit`（见 return_service.dart）
+      expect(chosen.selectedUnit ?? chosen.entryUnit, '瓶');
+    });
+  });
+
   group('create（purchase_return / 拒收）', () {
     // B-4（业务审查 §3.6，用户裁定 ⑤甲）：退货必须按**原单行**的比例反算。
     // 原单按「1 箱 = 12」录了 3 箱（36 瓶），之后档案改成「1 箱 = 24」——

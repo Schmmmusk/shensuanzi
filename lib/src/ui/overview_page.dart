@@ -19,6 +19,8 @@ import 'dart:io' show Process;
 import 'dart:isolate' show Isolate;
 
 import 'package:flutter/material.dart';
+
+import 'app_colors.dart';
 import 'package:shensuanzi_app/shensuanzi_app.dart';
 import 'package:shensuanzi_core/shensuanzi_core.dart';
 import 'balance_bars.dart';
@@ -225,7 +227,14 @@ class OverviewPage extends StatefulWidget {
     this.onPriceLookup,
     this.monthComparePercent = false,
     this.dbPath,
+    this.hasAccounts = true,
   });
+
+  /// 有没有资金账户（`false` ⇒ 顶部给一张指路卡，点一下去「账户」页）。
+  ///
+  /// 默认 `true` = 不显示（老装配、测试不会突然多出一张卡）；
+  /// 宿主（`AppShell`）按 `accounts.list()` 的真实结果传。
+  final bool hasAccounts;
 
   /// 数据目录（用户选的，数据库就放在这里）
   final String dataDirectory;
@@ -744,6 +753,11 @@ class _OverviewPageState extends State<OverviewPage> {
               const SizedBox(height: 12),
               _charts(theme, data),
             ],
+            // 2026-12-02：没有任何资金账户 ⇒ 先指路（空库/非空库都要出现）
+            if (!widget.hasAccounts) ...<Widget>[
+              const SizedBox(height: 12),
+              _noAccountCard(theme),
+            ],
             // 2026-10-22（§CV·八十三 批 2 第 12 条）：**空库也要有入口**
             if (widget.onNavigate != null &&
                 data == null &&
@@ -786,6 +800,59 @@ class _OverviewPageState extends State<OverviewPage> {
   ///
   /// 现在按**先后顺序**给三步，每步都能直达：
   /// ① 新建商品 → ② 录入现有货物（期初库存）→ ③ 销售开单。
+  /// **还没有资金账户**时的指路卡（2026-12-02 用户裁定：只跳转，不做内联建账户）。
+  ///
+  /// 为什么要摆在最上面：没有账户 ⇒ 开单页的「收款账户」是空的、「全款」点是灰的，
+  /// 用户会以为软件坏了。先带他去建一个，比在开单页里报错便宜得多。
+  Widget _noAccountCard(ThemeData theme) {
+    if (widget.hasAccounts) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Material(
+        color: AppColors.warningOrange.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          key: const Key('overview-no-account'),
+          borderRadius: BorderRadius.circular(12),
+          onTap: widget.onNavigate == null
+              ? null
+              : () => widget.onNavigate!('accounts'),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            child: Row(
+              children: <Widget>[
+                const Icon(
+                  Icons.account_balance_wallet_outlined,
+                  color: AppColors.warningOrange,
+                ),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        '还没有资金账户',
+                        style: TextStyle(
+                          height: 1.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        '开单收款要用它。点这里去「账户」页建一个（现金即可）。',
+                        style: TextStyle(height: 1.5, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right, size: 18),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _entriesCard(ThemeData theme) {
     if (widget.onNavigate == null) return const SizedBox.shrink();
 

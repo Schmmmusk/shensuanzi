@@ -13,6 +13,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shensuanzi/src/ui/overview_page.dart';
@@ -44,6 +45,7 @@ void main() {
     void Function(String destinationId)? onNavigate,
     VoidCallback? onPriceLookup,
     String? dbPath,
+    bool hasAccounts = true,
   }) => MaterialApp(
     home: Scaffold(
       body: OverviewPage(
@@ -63,6 +65,7 @@ void main() {
         onNavigate: onNavigate,
         onPriceLookup: onPriceLookup,
         dbPath: dbPath,
+        hasAccounts: hasAccounts,
       ),
     ),
   );
@@ -2087,4 +2090,5 @@ void main() {
     final Rect firstCard = tester.getRect(find.byType(Card).first);
     expect(firstCard.left, closeTo(16, 1), reason: '窄屏不该出现"为了 1080 而浪费边距"');
   });
+
 }

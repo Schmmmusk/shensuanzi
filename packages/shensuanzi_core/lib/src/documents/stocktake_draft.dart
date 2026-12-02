@@ -36,6 +36,7 @@ class StocktakeLineDraft {
     this.quantity = '',
     this.entryQuantity = '',
     this.entryUnit,
+    this.remark = '',
   });
 
   /// 从商品带入：数量留空待填（期初没有「参考进价」可预填 —— 成本按 0，AB-2）
@@ -50,6 +51,15 @@ class StocktakeLineDraft {
   /// ⚠️ 这个值是**最小单位**的实际数量（UI 已按包装换算过）。
   /// 用户当时敲的字面量与单位见 [entryQuantity] / [entryUnit]。
   final String quantity;
+
+  /// **这一行的增减原因**（2026-12-02 用户裁定 ④：`document_lines.remark`）。
+  ///
+  /// 为什么放在**行**上而不是单据备注：盘亏/盘盈是针对**某个商品**的
+  ///（「这箱破了」「这袋自己用了」），写在单据级别就失去审计意义 ——
+  /// 审计要看的是"哪个商品为什么少了"，不是"这张单为什么少了"。
+  ///
+  /// 空 = 没填（落库为 `NULL`，不是空串）。
+  final String remark;
 
   /// **录入原文的数量**（P1-1，2026-11-27）：用户按「箱」填的 `2`。
   ///

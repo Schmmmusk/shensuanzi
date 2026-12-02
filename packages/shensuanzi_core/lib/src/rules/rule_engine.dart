@@ -1005,6 +1005,10 @@ class RuleEngine {
           amount: 0,
           entryQuantity: originals[entry.key]?.entryQuantity,
           entryUnit: originals[entry.key]?.entryUnit,
+          // 2026-12-02（用户裁定 ④）：**增减原因也要按行带下来** ——
+          // 这一层是按 `productId` 重建行的，漏带一列就等于那一列永远写不进库
+          // （P1-1 的 `entry_*` 当初就是这么丢的，同一个坑不要再踩第二次）。
+          remark: originals[entry.key]?.remark,
         ),
     ];
 

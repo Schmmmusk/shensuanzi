@@ -364,7 +364,8 @@ class ReturnService {
           quantity: line.quantityValue!,
           amount: line.amountCents!,
           entryQuantity: line.entryQuantityValue!,
-          entryUnit: line.entryUnit,
+          // 2026-12-02：用户选了单位就落他选的，没选才沿用原单（旧行为）
+          entryUnit: line.selectedUnit ?? line.entryUnit,
           discountAmount: 0,
         ),
     ];

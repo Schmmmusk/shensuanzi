@@ -43,6 +43,7 @@ class ReturnLineDraft {
     required this.quantity,
     required this.amount,
     this.entryUnit,
+    this.selectedUnit,
     this.baseUnit,
     this.packageUnit,
     this.packageSize,
@@ -66,6 +67,17 @@ class ReturnLineDraft {
 
   /// 原单行的录入单位（`null` = 原单按最小单位录的 ⇒ 本次数量就是最小单位）
   final String? entryUnit;
+
+  /// **用户在本页选的数量单位**（2026-12-02 新裁定，取代旧「裁定 3」）。
+  ///
+  /// - `null` = 沿用原单行的录入单位（**旧行为，一字未变**）；
+  /// - 等于 [baseUnit] ⇒ 填的数字就是最小单位；
+  /// - 等于 [packageUnit] ⇒ 填的数字按包装算（× `packageSize`）。
+  ///
+  /// 旧裁定 3 是「不允许切换单位」。用户 2026-12-02 明确要求「按箱或按瓶退，
+  /// 与开单页 1:1 同构」⇒ 放开选择，但**默认仍是原单单位**，
+  /// 且可退额度判断**永远按最小单位**（超额拦截口径不变）。
+  final String? selectedUnit;
   final String? baseUnit;
   final String? packageUnit;
   final int? packageSize;
@@ -118,8 +130,13 @@ class ReturnLineDraft {
   int? get quantityValue {
     final int? entry = entryQuantityValue;
     if (entry == null) return null;
-    final String? unit = entryUnit;
+    final String? unit = selectedUnit ?? entryUnit;
     if (unit == null || unit == baseUnit) return entry;
+    // ⚠️ 只有**用户显式选了**包装单位才按当前档案换算（他就是在按箱退）；
+    // 没选时沿用原单比例 —— 否则「原单 1 箱=12、档案已改 24」的历史单会算错（B-4）。
+    if (selectedUnit != null && unit == packageUnit && (packageSize ?? 0) > 0) {
+      return entry * packageSize!;
+    }
     final int? originalEntry = originalEntryQuantity;
     if (originalEntry != null && originalEntry > 0 && originalQuantity > 0) {
       try {

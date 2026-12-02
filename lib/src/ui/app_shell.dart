@@ -370,6 +370,8 @@ Widget appShellPage(
   if (destination.id == 'overview') {
     page = OverviewPage(
       remoteVersion: remoteVersion,
+      // 2026-12-02（用户裁定 ①）：没有资金账户 ⇒ 概览顶部给指路卡，点了跳「账户」页
+      hasAccounts: shell.accounts == null || shell.accounts!.list().isNotEmpty,
       // 乙：有路径就进工作 isolate
       dbPath: shell.databasePath,
       shopName: shell.shopName,

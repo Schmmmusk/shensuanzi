@@ -144,6 +144,9 @@ class _ReturnPageState extends State<ReturnPage> {
     super.dispose();
   }
 
+  /// 每行**用户选中的单位**（2026-12-02 新裁定；`null` = 沿用原单单位）。
+  final Map<String, String?> _unit = <String, String?>{};
+
   // ---------------------------------------------------------- 草稿合成
 
   /// 已填了数量的行才进草稿（空行 = 不退这件）。
@@ -157,6 +160,8 @@ class _ReturnPageState extends State<ReturnPage> {
             quantity: _qty[pid]!.text,
             amount: _amount[pid]!.text,
             entryUnit: _quotas[pid]!.entryUnit,
+            // 2026-12-02：用户在本页选的单位（null = 沿用原单单位）
+            selectedUnit: _unit[pid],
             // B-4：原单行录入量 —— 退货换算按原单比例（档案改包装不影响）
             originalEntryQuantity: _quotas[pid]!.originalEntryQuantity,
             baseUnit: _quotas[pid]!.baseUnit,
@@ -190,6 +195,16 @@ class _ReturnPageState extends State<ReturnPage> {
 
   // ---------------------------------------------------------- 动作
 
+  /// 切换这一行的退货单位：数量原文**保留**，重算最小单位与默认金额。
+  void _pickUnit(String pid, String? unit) {
+    setState(() {
+      _unit[pid] = unit;
+      // 换了单位 ⇒ 用户之前手改的金额不再对应这个数量，重新按比例预填
+      _amountTouched.remove(pid);
+    });
+    _onQtyChanged(pid, _qty[pid]!.text);
+  }
+
   void _onQtyChanged(String pid, String text) {
     // 数量一填：金额自动预填累计比例法的默认值（裁定 1）；
     // 用户手改过（touched）就不再覆盖 —— 与 B1a 价格框同款
@@ -201,6 +216,7 @@ class _ReturnPageState extends State<ReturnPage> {
       quantity: text,
       amount: _amount[pid]!.text,
       entryUnit: quota.entryUnit,
+      selectedUnit: _unit[pid],
       originalEntryQuantity: quota.originalEntryQuantity,
       baseUnit: quota.baseUnit,
       packageUnit: quota.packageUnit,
@@ -461,7 +477,8 @@ class _ReturnPageState extends State<ReturnPage> {
 
   Widget _lineCard(ThemeData theme, String pid) {
     final ReturnQuota quota = _quotas[pid]!;
-    final String unit = quota.entryUnit ?? quota.baseUnit ?? '';
+    // 2026-12-02：单位可切换（新裁定）—— 默认仍是原单单位
+    final String unit = _unit[pid] ?? quota.entryUnit ?? quota.baseUnit ?? '';
     final String baseUnit = quota.baseUnit ?? '';
     final String baseSuffix = baseUnit.isEmpty ? '' : ' $baseUnit';
     // 录入单位是包装（≠ 基本单位）⇒ 输入按「箱」、配额数字按「瓶」——
@@ -533,6 +550,32 @@ class _ReturnPageState extends State<ReturnPage> {
               ),
             ],
             const SizedBox(height: 8),
+            // ---- 按哪个单位退（2026-12-02 新裁定）----
+            //
+            // 旧裁定 3 是「沿用原单单位，不许切」；用户要求「按箱或按瓶退，
+            // 与开单页 1:1」。这里只给**商品的两种真单位**（最小 / 包装），
+            // 不提供自由输入 —— 额度判断永远按最小单位，超额照样拦。
+            if ((quota.packageSize ?? 0) > 0 &&
+                (quota.packageUnit ?? '').isNotEmpty) ...<Widget>[
+              Wrap(
+                spacing: 8,
+                children: <Widget>[
+                  ChoiceChip(
+                    key: Key('return-unit-base-$pid'),
+                    label: Text(quota.baseUnit ?? ''),
+                    selected: unit == (quota.baseUnit ?? ''),
+                    onSelected: (_) => _pickUnit(pid, quota.baseUnit),
+                  ),
+                  ChoiceChip(
+                    key: Key('return-unit-package-$pid'),
+                    label: Text(quota.packageUnit ?? ''),
+                    selected: unit == (quota.packageUnit ?? ''),
+                    onSelected: (_) => _pickUnit(pid, quota.packageUnit),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+            ],
             Row(
               children: <Widget>[
                 Expanded(

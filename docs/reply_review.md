@@ -24236,6 +24236,84 @@ python tool\reconcile_db.py --db D:\shensuanzi\perfbench.db --json D:\shensuanzi
 `flutter analyze lib test` **0 issues** · root `flutter test` **全过**（含新增的
 「保存条无需滚动」用例与三条概览向导断言）。
 
+---
+
+### 一百五十九、2026-12-02 **裁定落地：无账户指路 / 加账户入口 / 盘点原因（含一处更正）**
+
+> 用户裁定四项，按「先 UI 后 Core」执行。**其中一条事实需要更正**（见 §③）。
+
+#### ① 概览页：没有资金账户 ⇒ 顶部指路卡（只跳转，不内联建账户）
+
+- `OverviewPage` 新增 `hasAccounts`（默认 `true` ⇒ 老装配不突然多卡）；
+- 宿主按 `accounts.list().isNotEmpty` 传真实值；
+- `false` 时页面顶部出现橙色卡「还没有资金账户 / 开单收款要用它，点这里去「账户」页建一个」，
+  整卡可点 → `onNavigate('accounts')`（Key `overview-no-account`）。
+
+按裁定**不做**内联建账户：账户是主数据，走 `AccountService` + 主数据同步通道，
+开单/概览页持有的是快照，页内写会绕过 upsert 收敛。
+
+#### ② 开单页：账户下拉末尾「+ 添加新账户」
+
+销售 / 采购两页的账户下拉各加一项哨兵（`addAccountSentinel`）。选中它**不改这一单的账户**，
+只弹 `showAddAccountHint`（新文件 `account_hint_dialog.dart`）：
+
+> 账户在「账户」页里建：…名字写「现金」就行。
+> 这单的草稿已经自动保存，建完账户回来接着开，不用重新填。
+
+理由（写进该文件头）：账户属于主数据；手机端开的是单据队列，主机没有的账户会让单据落不下去；
+开单页是高频写路径，多一条主数据写通路就多一种失败回滚。
+
+#### ③ 盘点原因：**列早就存在，不需要 v9 迁移**
+
+用户裁定「加 `document_lines.remark` 列 + v8→v9 迁移」。实测更正：
+
+- `PRAGMA table_info(document_lines)` 在真实库（v8）返回
+  `id…entry_quantity, entry_unit, **remark**`；
+- `git log -S"remark       TEXT"` 指向 **2026-09-25** 的建表 DDL ——
+  这一列**从 v1 就在**，只是从未被写入/读取。
+
+⇒ 强行 `ALTER TABLE ADD COLUMN remark` 会直接报「duplicate column」。
+所以本轮**不动 Schema 版本**，只把这条通路接上：
+
+| 层 | 改动 |
+|---|---|
+| `StocktakeLineDraft` | 新增 `remark`（空 = NULL，不落空串） |
+| `StocktakeService` | 行构造带上 `remark` |
+| **`RuleEngine._stocktake`** | **这一层会按 productId 重建行** ⇒ 必须显式带回 `remark`，否则永远写不进库（P1-1 的 `entry_*` 当初就是这么丢的） |
+| `opening_stock_page` | 每张卡片加输入框，`hintText: '增减原因（如：破损、自用、被偷）'`，Key `opening-remark-$index` |
+
+**测试**：`增减原因落到这一行的 remark；没填的落 NULL 不是空串` —— 核心断言
+`p1.remark == '破损 3 瓶'`、`p2.remark isNull`。
+
+⚠️ 用例侧连带：卡片变高后「保存」可能被推出视口，`opening_stock_page_test` 的 7 处
+点击前补 `ensureVisible`（行为未变，只是先滚到可见）。
+
+#### ④ 退货页：可选「箱 / 瓶」退（**取代旧裁定 3**）
+
+台账 § 第 6204 行原写着「不给选择是裁定 3（退货行沿用原单 `entry_unit`，不允许切换）
+——维持；**要选择器请裁定**」。用户 2026-12-02 的指令正是这个裁定，本轮按它改：
+
+| 层 | 改动 |
+|---|---|
+| `ReturnLineDraft` | 新增 `selectedUnit`（`null` = 沿用原单单位） |
+| `quantityValue` | 选中基础单位 ⇒ 直用；**显式**选中包装单位 ⇒ × `packageSize`；未选 ⇒ 仍走原单比例（B-4 不动） |
+| `ReturnService` | `document_lines.entry_unit` 落 `selectedUnit ?? entryUnit` |
+| `return_page` | 每行给「瓶 / 箱」两个 `ChoiceChip`（仅商品有成对包装时显示），Key `return-unit-base-$pid` / `-package-$pid`；换单位会清掉"手改金额"标记并重算默认金额 |
+
+**可退额度判断仍按最小单位**（超额拦截口径一个字节没动）。
+
+**测试**（4 条，`return_service_test`）：不选 = 旧行为（36/3 = 12）、选瓶直用、
+选箱 ×12、落库单位跟选择走。
+
+⚠️ 过程中踩到自己的坑：改分支条件时用 `str.replace` **没断言**，格式化后文本已变，
+替换静默失效 —— B-4 那条立刻变红（正是它该做的事），补断言后才真正生效。
+**教训：脚本改代码必须带 assert，红测试是第二道网。**
+
+#### ⑤ 门禁
+
+`flutter analyze lib test` **0 issues** · root `flutter test` **695** 全过 ·
+core `dart test` **887** 全过（+1 盘点 remark、+4 退货单位选择）。
+
 
 
 

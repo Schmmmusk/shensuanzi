@@ -86,7 +86,13 @@ class _RowCtl {
   /// 「最小单位实际数量」这一条不变式（`data_model.md` §3.2）。
   String? entryUnit;
 
-  void dispose() => quantity.dispose();
+  /// 增减原因（2026-12-02 用户裁定 ④）—— 落 `document_lines.remark`。
+  final TextEditingController remark = TextEditingController();
+
+  void dispose() {
+    quantity.dispose();
+    remark.dispose();
+  }
 }
 
 class _OpeningStockPageState extends State<OpeningStockPage> {
@@ -147,6 +153,8 @@ class _OpeningStockPageState extends State<OpeningStockPage> {
           // `StocktakeLineDraft.entryQuantityValue` 的注释。
           entryQuantity: row.entryUnit == null ? '' : row.quantity.text.trim(),
           entryUnit: row.entryUnit,
+          // 2026-12-02：增减原因跟着**这一行**走（不是单据级备注）
+          remark: row.remark.text,
         ),
     ],
   );
@@ -630,6 +638,24 @@ class _OpeningStockPageState extends State<OpeningStockPage> {
                     ),
                   ),
                 ),
+              // 2026-12-02（用户裁定 ④）：**增减原因**（可选）。
+              // 「这箱破了」「自己用了」这类话必须挂在**这个商品**上，
+              // 否则月底对账只看到"少了 12 件"却不知道是谁弄的。
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: TextField(
+                  key: Key('opening-remark-$index'),
+                  controller: row.remark,
+                  enabled: !_busy,
+                  textInputAction: TextInputAction.done,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                    hintText: '增减原因（如：破损、自用、被偷）',
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
               if (_lineErrors[index] != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
