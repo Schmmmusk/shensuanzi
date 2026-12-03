@@ -111,6 +111,67 @@ String summarizeDocumentLines(
   return '$head 等 ${lines.length} 项';
 }
 
+/// 表格用的短日期：`2026-12-01` → `12-01`（2026-12-03）。
+///
+/// 为什么砍年份：720 px 临界点上「2026-12-01」那一格只有 ~70 px，会被截成
+/// `2026-1…`；而年份在**单号**里（`CG20261201-001`）和**期间筛选**里都有，
+/// 表格里重复一遍不值得。不是 `yyyy-MM-dd` 形态（带时分等）⇒ 原样返回。
+String tableDateText(String formatted) {
+  final RegExpMatch? m = RegExp(r'^\d{4}-(\d{2}-\d{2})$').firstMatch(formatted);
+  return m == null ? formatted : m.group(1)!;
+}
+
+/// 表格里那一列商品摘要的**最终文案**：`牛奶 ×54 等 2 件`。
+///
+/// - 只有 1 种 ⇒ 只写 `牛奶 ×54`；
+/// - 多于 1 种 ⇒ 追加 `等 N 件`，N = **另外还有几种**（用户 2026-12-03 的例子
+///   「牛奶 x54 等 3 件」就是这个读法）；
+/// - 摘要为空（收付款单没有明细）⇒ 空串（格子照样占位，只是没有字）。
+String tableItemsText(String summary) {
+  final ({String name, int quantity, int kinds}) parsed = parseItemSummary(
+    summary,
+  );
+  if (parsed.name.isEmpty || parsed.kinds <= 0) return '';
+  final String head = parsed.quantity > 0
+      ? '${parsed.name} ×${parsed.quantity}'
+      : parsed.name;
+  if (parsed.kinds <= 1) return head;
+  return '$head 等 ${parsed.kinds - 1} 件';
+}
+
+/// **宽屏表格用的一行商品摘要**：第一个商品 + 种类数（2026-12-03）。
+///
+/// ## 为什么还要一个函数
+///
+/// 卡片版的 [summarizeDocumentLines] 是**多商品长串**（`苹果 ×10、可乐 ×3 等 4 项`），
+/// 放进表格一列会换行/被截断。表格只要「第一个商品 + 还有几种」。
+///
+/// **不重新查库**：入参就是卡片用的那份摘要（同一次 `linesSummaryMany` 批量结果），
+/// 这里只做字符串归一 —— 所以没有第二套 SQL、也不会出现两处数字不一致。
+///
+/// 解析约定（与 [summarizeDocumentLines] 的输出逐字对应）：
+/// - 每项是 `名称 ×数量`，项之间用 `、` 分隔；
+/// - 超过 3 项时结尾追加 `等 N 项`（N = **总项数**）。
+///
+/// ⚠️ 用 `^(.+?) ×\d+` 非贪婪匹配，是为了容忍**商品名里带`、`**（如「盐、糖」）——
+/// 按 `、` 直接 split 会把名字切坏。
+({String name, int quantity, int kinds}) parseItemSummary(String summary) {
+  if (summary.trim().isEmpty) {
+    return (name: '', quantity: 0, kinds: 0);
+  }
+  final RegExpMatch? first = RegExp(r'^(.+?) ×(\d+)').firstMatch(summary);
+  final String name = first?.group(1) ?? summary;
+  final int quantity = int.tryParse(first?.group(2) ?? '') ?? 0;
+  // 已展示的项数（` ×数量` 出现的次数）与「等 N 项」里的 N，取大的那个
+  int kinds = RegExp(r' ×\d+').allMatches(summary).length;
+  final RegExpMatch? tail = RegExp(r'等 (\d+) 项$').firstMatch(summary);
+  if (tail != null) {
+    final int total = int.tryParse(tail.group(1)!) ?? kinds;
+    if (total > kinds) kinds = total;
+  }
+  return (name: name, quantity: quantity, kinds: kinds);
+}
+
 /// [loadDocumentsSnapshot] 的同步实体（也直接给「没有库路径」的兜底路径用）。
 DocumentsSnapshot loadDocumentsSnapshotSync({
   required String dbPath,
@@ -935,10 +996,11 @@ class _DocumentsPageState extends State<DocumentsPage> {
                   WideTableHeader(
                     keySuffix: 'docs',
                     cells: <WideCell>[
-                      WideCell(const Text('日期'), const WideCol(3)),
+                      WideCell(const Text('日期'), const WideCol(2)),
                       WideCell(const Text('单号'), const WideCol(6)),
                       WideCell(const Text('类型'), const WideCol(3)),
-                      WideCell(const Text('对方'), const WideCol(4)),
+                      WideCell(const Text('对方'), const WideCol(3)),
+                      WideCell(const Text('商品'), const WideCol(5)),
                       WideCell(
                         const Text('金额'),
                         const WideCol(3, align: TextAlign.right),
@@ -956,6 +1018,7 @@ class _DocumentsPageState extends State<DocumentsPage> {
                     _DocumentTableRow(
                       key: Key('doc-row-${rows[i].document.id}'),
                       entry: rows[i],
+                      items: _items[rows[i].document.id] ?? '',
                       onTap: widget.settlements == null
                           ? null
                           : () => _openDetail(rows[i].document.id),
@@ -1188,9 +1251,17 @@ class _DocumentRow extends StatelessWidget {
 /// 与卡片版 `_DocumentRow` **取同一批字段**（同一份 `DocumentSummary`），
 /// 差别只在版式 —— 不是两套口径。
 class _DocumentTableRow extends StatelessWidget {
-  const _DocumentTableRow({super.key, required this.entry, this.onTap});
+  const _DocumentTableRow({
+    super.key,
+    required this.entry,
+    this.items = '',
+    this.onTap,
+  });
 
   final DocumentSummary entry;
+
+  /// 商品摘要（`苹果 ×10、可乐 ×3 等 4 项`）—— 与卡片版**同一个来源**。
+  final String items;
   final VoidCallback? onTap;
 
   @override
@@ -1224,12 +1295,17 @@ class _DocumentTableRow extends StatelessWidget {
       onTap: onTap,
       cells: <WideCell>[
         WideCell(
-          ellipsis(formatOccurredAt(doc.occurredAt), dim),
-          const WideCol(3),
+          // 720 px 下「2026-12-01」放不下会被截成 `2026-1…`（实测），
+          // 而年份在单号里（`CG20261201-001`）和期间筛选里都有 ⇒ 表格只印 MM-DD。
+          ellipsis(tableDateText(formatOccurredAt(doc.occurredAt)), dim),
+          const WideCol(2),
         ),
         WideCell(ellipsis(doc.docNo, base), const WideCol(6)),
         WideCell(ellipsis(doc.docType.label, dim), const WideCol(3)),
-        WideCell(ellipsis(party, base), const WideCol(4)),
+        WideCell(ellipsis(party, base), const WideCol(3)),
+        // 商品摘要（2026-12-03 用户：宽屏不许丢这条信息）。
+        // 数据来自卡片用的同一份批量摘要，只做字符串归一，没有第二套 SQL。
+        WideCell(ellipsis(tableItemsText(items), dim), const WideCol(5)),
         WideCell(
           Text(
             '¥ ${Money.formatGrouped(doc.totalAmount)}',

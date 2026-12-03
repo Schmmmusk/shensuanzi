@@ -117,6 +117,9 @@ class WideTableRow extends StatelessWidget {
     final Widget content = Padding(
       padding: EdgeInsets.symmetric(horizontal: _hPad(context), vertical: 10),
       child: Row(
+        // 2026-12-03：某列文字变长（如商品摘要）时，行高由最高的那格决定 ——
+        // **金额 / 状态必须竖直居中**，不能跟着顶部对齐往上跑。
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: <Widget>[
           for (int i = 0; i < cells.length; i++) ...<Widget>[
             if (i > 0) const SizedBox(width: kWideTableGap),

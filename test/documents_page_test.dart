@@ -1390,6 +1390,42 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
   });
+
+  // 2026-12-03（真机/宽屏回归）：宽屏表格**不许丢商品摘要**。
+  testWidgets('宽屏表格有「商品」列：单商品写 名称 ×数量，多商品追加 等 N 件', (
+    WidgetTester tester,
+  ) async {
+    buy(date: dayStr(3), qty: 10, partyId: 'pt1');
+    // ⚠️ 摘要要靠 `products` 才能取出商品名（没有商品服务时退化不显示）
+    await pumpPage(
+      tester,
+      page(withSettlement: true),
+      width: 1200,
+      height: 900,
+    );
+
+    expect(find.text('商品'), findsOneWidget, reason: '表头要有这一列');
+    expect(
+      find.textContaining('商品 ×10'),
+      findsWidgets,
+      reason: '单商品要写出 名称×数量（窄屏卡片一直有这条，宽屏不许丢）',
+    );
+  });
+
+  test('parseItemSummary / tableItemsText：文案口径', () {
+    // 单种
+    expect(tableItemsText('牛奶 ×54'), '牛奶 ×54');
+    // 两种（摘要里全展示）
+    expect(tableItemsText('牛奶 ×54、面包 ×3'), '牛奶 ×54 等 1 件');
+    // 超过 3 项（摘要尾部是「等 N 项」，N 是总数）
+    expect(tableItemsText('牛奶 ×54、面包 ×3、鸡蛋 ×2 等 5 项'), '牛奶 ×54 等 4 件');
+    // 商品名里带顿号：不能被切坏
+    expect(tableItemsText('盐、糖 ×2'), '盐、糖 ×2');
+    // 空摘要（收付款单没有明细）
+    expect(tableItemsText(''), '');
+    // 已删商品
+    expect(tableItemsText('已删商品 ×1'), '已删商品 ×1');
+  });
 }
 
 /// 只数「查了几次库」的 DAO —— 钉住「查询不在 build 里」这条结构。
