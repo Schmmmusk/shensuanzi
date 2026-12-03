@@ -117,7 +117,13 @@ String summarizeDocumentLines(
 /// `2026-1…`；而年份在**单号**里（`CG20261201-001`）和**期间筛选**里都有，
 /// 表格里重复一遍不值得。不是 `yyyy-MM-dd` 形态（带时分等）⇒ 原样返回。
 String tableDateText(String formatted) {
-  final RegExpMatch? m = RegExp(r'^\d{4}-(\d{2}-\d{2})$').firstMatch(formatted);
+  // ⚠️ 不只认 `yyyy-MM-dd`：盘点 / 退货 / 收付款单的 `occurred_at` 是**精确时刻**，
+  // `formatOccurredAt` 会返回 `2026-12-01 09:25` —— 早先只匹配纯日期，这类行
+  // 就原样吐回完整字符串，在 720 下被截成 `2026-12-...`，和别的行混排（真机截图）。
+  // 现在：**有日期就取 MM-DD**，后面跟时间也不影响。
+  final RegExpMatch? m = RegExp(
+    r'^\d{4}-(\d{2}-\d{2})(?:[ T].*)?$',
+  ).firstMatch(formatted);
   return m == null ? formatted : m.group(1)!;
 }
 
@@ -136,7 +142,9 @@ String tableItemsText(String summary) {
       ? '${parsed.name} ×${parsed.quantity}'
       : parsed.name;
   if (parsed.kinds <= 1) return head;
-  return '$head 等 ${parsed.kinds - 1} 件';
+  // 2026-12-03 用户裁定：量词用「项」、数字用**总种类数** ——
+  // 「牛奶 ×54 等 2 项」= 这张单一共 2 项货，老板一眼看懂，不会误解成"还有 2 项没写"。
+  return '$head 等 ${parsed.kinds} 项';
 }
 
 /// **宽屏表格用的一行商品摘要**：第一个商品 + 种类数（2026-12-03）。
@@ -998,16 +1006,16 @@ class _DocumentsPageState extends State<DocumentsPage> {
                     cells: <WideCell>[
                       WideCell(const Text('日期'), const WideCol(2)),
                       WideCell(const Text('单号'), const WideCol(6)),
-                      WideCell(const Text('类型'), const WideCol(3)),
+                      WideCell(const Text('类型'), const WideCol(2)),
                       WideCell(const Text('对方'), const WideCol(3)),
                       WideCell(const Text('商品'), const WideCol(5)),
                       WideCell(
                         const Text('金额'),
-                        const WideCol(3, align: TextAlign.right),
+                        const WideCol(4, align: TextAlign.right),
                       ),
                       WideCell(
                         const Text('已结'),
-                        const WideCol(3, align: TextAlign.right),
+                        const WideCol(4, align: TextAlign.right),
                       ),
                       WideCell(const Text('状态'), const WideCol(4)),
                     ],
@@ -1307,28 +1315,39 @@ class _DocumentTableRow extends StatelessWidget {
         // 数据来自卡片用的同一份批量摘要，只做字符串归一，没有第二套 SQL。
         WideCell(ellipsis(tableItemsText(items), dim), const WideCol(5)),
         WideCell(
-          Text(
-            '¥ ${Money.formatGrouped(doc.totalAmount)}',
-            maxLines: 1,
-            style: base.copyWith(
-              fontWeight: FontWeight.w700,
-              fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+          // 2026-12-03（真机截图）：大额单（¥2,462,450.00）在窄列里被**裁成「¥ 」**，
+          // 而 `TextOverflow.ellipsis` 对钱来说更糟（看不出少了多少）。
+          // 用 FittedBox 等比缩小 —— 宁可小一号，也不能显示错。
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: Text(
+              '¥ ${Money.formatGrouped(doc.totalAmount)}',
+              maxLines: 1,
+              style: base.copyWith(
+                fontWeight: FontWeight.w700,
+                fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+              ),
             ),
           ),
-          const WideCol(3, align: TextAlign.right),
+          const WideCol(4, align: TextAlign.right),
         ),
         WideCell(
-          // 已结 = `paid_amount` 缓存列（与卡片版右侧同一个来源）
-          Text(
-            isReturnDoc || isMoneyDoc || doc.paidAmount == 0
-                ? '—'
-                : '¥${Money.formatGrouped(doc.paidAmount)}',
-            maxLines: 1,
-            style: dim.copyWith(
-              fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+          // 已结 = `paid_amount` 缓存列（与卡片版右侧同一个来源）；同样禁裁字
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: Text(
+              isReturnDoc || isMoneyDoc || doc.paidAmount == 0
+                  ? '—'
+                  : '¥${Money.formatGrouped(doc.paidAmount)}',
+              maxLines: 1,
+              style: dim.copyWith(
+                fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+              ),
             ),
           ),
-          const WideCol(3, align: TextAlign.right),
+          const WideCol(4, align: TextAlign.right),
         ),
         WideCell(
           Text(

@@ -1415,12 +1415,19 @@ void main() {
   test('parseItemSummary / tableItemsText：文案口径', () {
     // 单种
     expect(tableItemsText('牛奶 ×54'), '牛奶 ×54');
-    // 两种（摘要里全展示）
-    expect(tableItemsText('牛奶 ×54、面包 ×3'), '牛奶 ×54 等 1 件');
+    // 两种 ⇒ 「等 2 项」（**总种类数**，量词「项」—— 2026-12-03 用户裁定）
+    expect(tableItemsText('牛奶 ×54、面包 ×3'), '牛奶 ×54 等 2 项');
     // 超过 3 项（摘要尾部是「等 N 项」，N 是总数）
-    expect(tableItemsText('牛奶 ×54、面包 ×3、鸡蛋 ×2 等 5 项'), '牛奶 ×54 等 4 件');
+    expect(tableItemsText('牛奶 ×54、面包 ×3、鸡蛋 ×2 等 5 项'), '牛奶 ×54 等 5 项');
     // 商品名里带顿号：不能被切坏
     expect(tableItemsText('盐、糖 ×2'), '盐、糖 ×2');
+    // 日期：纯日期与**带时分**（盘点/退货/收付款单）都必须变成 MM-DD
+    expect(tableDateText('2026-12-01'), '12-01');
+    expect(tableDateText('2026-12-01 09:25'), '12-01', reason: '带时分也不许混排');
+    expect(tableDateText('2026-12-01T09:25'), '12-01');
+    expect(tableDateText('12-01'), '12-01', reason: '已经是短格式就原样');
+    expect(tableDateText('今天'), '今天', reason: '认不出的形态原样返回，不猜');
+
     // 空摘要（收付款单没有明细）
     expect(tableItemsText(''), '');
     // 已删商品
