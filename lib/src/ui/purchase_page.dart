@@ -162,6 +162,10 @@ class _PurchasePageState extends State<PurchasePage> {
           widget.masterDataPolicy != const MasterDataPolicy.mobile());
   List<Account> _accounts = <Account>[];
 
+  /// 账户余额（`id -> 分`，2026-12-03）：只用于"余额不足提示"。
+  /// 手机离线拿不到 ⇒ 空表 ⇒ 不提示（不报错、不影响出单）。
+  Map<String, int> _balances = <String, int>{};
+
   /// 自动补全的候选池（进页取一次；见 `initState`）
   List<Product> _products = const <Product>[];
 
@@ -215,6 +219,12 @@ class _PurchasePageState extends State<PurchasePage> {
   void initState() {
     super.initState();
     _accounts = widget.service.activeAccounts();
+    try {
+      _balances = widget.service.accountBalances();
+    } catch (_) {
+      // 离线 / 只读 / 镜像库没有资金流水 ⇒ 拿不到就不提示
+      _balances = <String, int>{};
+    }
     // 自动补全的候选池：**进页取一次**，之后全在内存里筛（不按键查库）。
     // `active: null` = 含停用 —— 输入完整名称时也要给出来，否则用户会
     // 以为它不存在，反手建一个重名的（与 findByExactName 同口径）。
@@ -1312,6 +1322,7 @@ class _PurchasePageState extends State<PurchasePage> {
                   key: ValueKey<int>(i),
                   pay: _pays[i],
                   accounts: _accounts,
+                  balances: _balances,
                   index: i,
                   errors:
                       _invalid == null || i >= _invalid!.paymentErrors.length
@@ -1536,6 +1547,7 @@ class _PayCard extends StatelessWidget {
     super.key,
     required this.pay,
     required this.accounts,
+    this.balances = const <String, int>{},
     required this.index,
     required this.errors,
     required this.enabled,
@@ -1546,6 +1558,9 @@ class _PayCard extends StatelessWidget {
 
   final _PayCtl pay;
   final List<Account> accounts;
+
+  /// 账户当前余额（`id -> 分`）。空 = 拿不到（手机离线）⇒ 不提示，不报错。
+  final Map<String, int> balances;
   final int index;
   final Map<PurchasePaymentField, String>? errors;
   final bool enabled;
@@ -1554,102 +1569,135 @@ class _PayCard extends StatelessWidget {
   final VoidCallback? onRemove;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: Row(
-      children: <Widget>[
-        Expanded(
-          flex: 3,
-          // 用**完全受控**的 DropdownButton 而不是 DropdownButtonFormField：
-          // ① 后者的 `value:` 已废弃、`initialValue:` 只在首帧生效 ——
-          //    而本页用 ValueKey 复用卡片（删行 / 清空后下标会挪），FormField
-          //    的内部状态会跟控制器错位，显示一个已不存在的选择；
-          // ② 控制器（`pay.account`）是真相，受控组件才与「控制器为真相」一致。
-          child: InputDecorator(
-            decoration: InputDecoration(
-              labelText: '账户 *',
-              isDense: true,
-              border: const OutlineInputBorder(),
-              errorText: errors?[PurchasePaymentField.account],
+  Widget build(BuildContext context) {
+    // 2026-12-03（用户裁定 A+B）：**余额不足只提示、不拦保存**。
+    // 个体工商户会用微信零钱/私人卡垫付，硬拦会挡正常记账。
+    final int? balance = pay.account == null ? null : balances[pay.account!.id];
+    final int? payCents = Money.tryParseYuan(pay.amount.text.trim());
+    final String? warn = (balance == null || payCents == null)
+        ? null
+        : accountBalanceWarning(
+            accountName: pay.account!.name,
+            balanceCents: balance,
+            payCents: payCents,
+          );
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          if (warn != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                warn,
+                key: Key('purchase-balance-warning-$index'),
+                style: const TextStyle(
+                  height: 1.6,
+                  color: AppColors.warningOrange,
+                ),
+              ),
             ),
-            child: DropdownButton<Account>(
-              value: pay.account,
-              focusNode: pay.accountFocus,
-              isDense: true,
-              isExpanded: true,
-              underline: const SizedBox.shrink(),
-              items: <DropdownMenuItem<Account>>[
-                for (final Account account in accounts)
-                  DropdownMenuItem<Account>(
-                    value: account,
-                    child: Text(
-                      account.name,
-                      style: const TextStyle(height: 1.6),
-                    ),
+          Row(
+            children: <Widget>[
+              Expanded(
+                flex: 3,
+                // 用**完全受控**的 DropdownButton 而不是 DropdownButtonFormField：
+                // ① 后者的 `value:` 已废弃、`initialValue:` 只在首帧生效 ——
+                //    而本页用 ValueKey 复用卡片（删行 / 清空后下标会挪），FormField
+                //    的内部状态会跟控制器错位，显示一个已不存在的选择；
+                // ② 控制器（`pay.account`）是真相，受控组件才与「控制器为真相」一致。
+                child: InputDecorator(
+                  decoration: InputDecoration(
+                    labelText: '账户 *',
+                    isDense: true,
+                    border: const OutlineInputBorder(),
+                    errorText: errors?[PurchasePaymentField.account],
                   ),
-                // 2026-12-02（用户裁定 ②）：末尾给「+ 添加新账户」入口，
-                // 点击只弹说明（新建走「账户」页），不在本页写主数据。
-                DropdownMenuItem<Account>(
-                  value: addAccountSentinel,
-                  child: Text(
-                    '+ 添加新账户',
-                    style: TextStyle(
-                      height: 1.6,
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
+                  child: DropdownButton<Account>(
+                    value: pay.account,
+                    focusNode: pay.accountFocus,
+                    isDense: true,
+                    isExpanded: true,
+                    underline: const SizedBox.shrink(),
+                    items: <DropdownMenuItem<Account>>[
+                      for (final Account account in accounts)
+                        DropdownMenuItem<Account>(
+                          value: account,
+                          child: Text(
+                            account.name,
+                            style: const TextStyle(height: 1.6),
+                          ),
+                        ),
+                      // 2026-12-02（用户裁定 ②）：末尾给「+ 添加新账户」入口，
+                      // 点击只弹说明（新建走「账户」页），不在本页写主数据。
+                      DropdownMenuItem<Account>(
+                        value: addAccountSentinel,
+                        child: Text(
+                          '+ 添加新账户',
+                          style: TextStyle(
+                            height: 1.6,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                        ),
+                      ),
+                    ],
+                    onChanged: enabled
+                        ? (Account? value) {
+                            if (value != addAccountSentinel) {
+                              onAccountChanged(value);
+                              return;
+                            }
+                            showAddAccountHint(
+                              context,
+                              hasDraft:
+                                  accounts.isNotEmpty ||
+                                  pay.amount.text.trim().isNotEmpty,
+                            );
+                          }
+                        : null,
                   ),
                 ),
-              ],
-              onChanged: enabled
-                  ? (Account? value) {
-                      if (value != addAccountSentinel) {
-                        onAccountChanged(value);
-                        return;
-                      }
-                      showAddAccountHint(
-                        context,
-                        hasDraft:
-                            accounts.isNotEmpty ||
-                            pay.amount.text.trim().isNotEmpty,
-                      );
-                    }
-                  : null,
-            ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: TextField(
+                  key: const Key('purchase-pay-amount'),
+                  controller: pay.amount,
+                  focusNode: pay.amountFocus,
+                  enabled: enabled,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  textInputAction: TextInputAction.next,
+                  onSubmitted: (_) => FocusScope.of(context).nextFocus(),
+                  onChanged: (_) => onChanged(),
+                  decoration: InputDecoration(
+                    labelText: '金额（元）',
+                    isDense: true,
+                    // 与左边「账户」框同款描边（与销售页 1:1）
+                    border: const OutlineInputBorder(),
+                    errorText: errors?[PurchasePaymentField.amount],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (onRemove != null)
+                IconButton(
+                  tooltip: '删除这一笔',
+                  onPressed: onRemove,
+                  icon: const Icon(Icons.delete_outline),
+                )
+              else
+                const SizedBox(width: 48),
+            ],
           ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          flex: 2,
-          child: TextField(
-            key: const Key('purchase-pay-amount'),
-            controller: pay.amount,
-            focusNode: pay.amountFocus,
-            enabled: enabled,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            textInputAction: TextInputAction.next,
-            onSubmitted: (_) => FocusScope.of(context).nextFocus(),
-            onChanged: (_) => onChanged(),
-            decoration: InputDecoration(
-              labelText: '金额（元）',
-              isDense: true,
-              // 与左边「账户」框同款描边（与销售页 1:1）
-              border: const OutlineInputBorder(),
-              errorText: errors?[PurchasePaymentField.amount],
-            ),
-          ),
-        ),
-        const SizedBox(width: 8),
-        if (onRemove != null)
-          IconButton(
-            tooltip: '删除这一笔',
-            onPressed: onRemove,
-            icon: const Icon(Icons.delete_outline),
-          )
-        else
-          const SizedBox(width: 48),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
 
 /// 供应商选择器（搜索 + 最小新建）。

@@ -119,6 +119,18 @@ class PurchaseService {
       PartyDao(_queries.db).findAll(role: PartyRole.supplier, active: true);
 
   /// 启用中的资金账户（立即付款区；默认账户 = 第一个）
+  /// 账户**当前余额**（2026-12-03）：`id -> 分`。
+  ///
+  /// 只给 UI 做「余额不足提示」用 —— 判定与文案在 `balance_warning.dart`
+  /// （纯函数，可单测）。**不参与任何保存逻辑**：透支照样能出单（用户裁定）。
+  Map<String, int> accountBalances() {
+    final AccountDao dao = AccountDao(_queries.db);
+    return <String, int>{
+      for (final Account a in dao.findAll(active: true))
+        a.id: dao.balanceOf(a.id),
+    };
+  }
+
   List<Account> activeAccounts() =>
       AccountDao(_queries.db).findAll(active: true);
 

@@ -323,6 +323,10 @@ void main() {
   });
 
   testWidgets('选供应商 + 部分付款 → SnackBar 带累计欠款', (WidgetTester tester) async {
+    // 2026-12-03：付款卡新增「余额不足提示」多占一行，800×600 下保存按钮正好压到底边
+    // ⇒ 给这个用例一块更高的画布（产品行为未变，只是测试视口太挤）。
+    await tester.binding.setSurfaceSize(const Size(900, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(page());
     await tester.pumpAndSettle();
 

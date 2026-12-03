@@ -102,6 +102,16 @@ class _SettlementDialogState extends State<_SettlementDialog> {
   );
 
   late final List<Account> _accounts = widget.service.activeAccounts();
+
+  /// 账户余额（2026-12-03）：只用于「余额不足提示」，不参与校验。
+  late final Map<String, int> _balances = (() {
+    try {
+      return widget.service.accountBalances();
+    } catch (_) {
+      return <String, int>{};
+    }
+  })();
+
   Account? _account;
 
   bool _saving = false;
@@ -293,6 +303,36 @@ class _SettlementDialogState extends State<_SettlementDialog> {
                         ),
                       ),
                   ],
+                ),
+
+              // 2026-12-03（用户裁定 A+B）：付款方向若余额不够，**只提示不拦**。
+              // 收款方向不会把账户变成负数，不提示（少一行噪音）。
+              if (!widget.inbound && _account != null)
+                Builder(
+                  builder: (BuildContext context) {
+                    final int? balance = _balances[_account!.id];
+                    final int? cents = Money.tryParseYuan(_amount.text.trim());
+                    if (balance == null || cents == null) {
+                      return const SizedBox.shrink();
+                    }
+                    final String? warn = accountBalanceWarning(
+                      accountName: _account!.name,
+                      balanceCents: balance,
+                      payCents: cents,
+                    );
+                    if (warn == null) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        warn,
+                        key: const Key('settle-balance-warning'),
+                        style: TextStyle(
+                          height: 1.6,
+                          color: AppColors.warningOrange,
+                        ),
+                      ),
+                    );
+                  },
                 ),
 
               const SizedBox(height: 8),

@@ -24479,3 +24479,68 @@ core `dart test` **888** 全过（+1 「60 箱 = 720」）。
 
 `微信收款账户` 期初 ¥28,015.23、`支付宝` 期初 ¥1,500.36 都是**带角分**的数，
 像手输；若与实际不符，改期初即可（改完余额会立刻重算，历史流水不动）。
+
+---
+
+### 一百六十三、2026-12-03 **余额不足提示（只提示不拦）+ FAQ 补两条**
+
+> 用户裁定 A+B：数据侧他改期初（历史流水不动）；产品侧**立刻加"余额不足提示"**，
+> 在付款单 / 采购立即付款 / 核销对话框显示橙色内联警示，**绝不拦截保存**；
+> 手机端同理只提示；并写一条纯 Dart 测试证明"负余额下允许出单并落库"。
+
+#### ① 判定与文案放 core（一处定义，三处复用）
+
+新文件 `packages/shensuanzi_core/lib/src/documents/balance_warning.dart`：
+
+```dart
+String? accountBalanceWarning({accountName, balanceCents, payCents})
+```
+
+- 付完 ≥ 0 ⇒ `null`（含"正好付光"）；`payCents <= 0` ⇒ `null`；
+- 否则返回：「注意：「X」当前余额 ¥a，本次付出 ¥b，保存后余额将为 −¥c。（只是提醒，不影响保存）」
+
+**为什么在 core**：三处 UI 要同一句话、同一口径；纯函数无 IO，可单测
+（与 `quantityConversion` 同款思路）。
+
+#### ② 三个服务暴露余额（只读，不参与保存）
+
+`SaleService` / `PurchaseService` / `SettlementService` 各加 `Map<String,int> accountBalances()`，
+内部走 `AccountDao.balanceOf`（**不新开口径**，与 `data_model.md` §五 不变量 2 同一条 SQL）。
+
+#### ③ UI：采购立即付款 / 核销付款方向
+
+| 位置 | 行为 |
+|---|---|
+| `purchase_page._PayCard` | 账户+金额一变就重算，余额不够 ⇒ 该笔上方一行橙字（Key `purchase-balance-warning-$i`） |
+| `settlement_dialog` | **仅付款方向**提示（收款不会把账户变负，不制造噪音），Key `settle-balance-warning` |
+| 销售页 | **不加**：销售收款是进钱，不会透支 |
+| 手机离线 | 走同一个 `PurchasePage`；`accountBalances()` 拿不到（镜像无资金流水）时 `try/catch` 成空表 ⇒ 静默不提示，**不影响出单** |
+
+保存按钮**一个都没动** —— 提示与保存是两条不相交的路。
+
+#### ④ 测试（纯 Dart，5 条）
+
+`packages/shensuanzi_core/test/balance_warning_test.dart`：
+
+1. 付完仍为正 ⇒ 不提示；
+2. 正好付光 ⇒ 不提示（0 不是负数）；
+3. 付完为负 ⇒ 文案含账户名/现有余额/本次金额/**预期负数**/「不影响保存」；
+4. 金额 ≤ 0 ⇒ 不提示；
+5. **集成**：账户仅 ¥10.00，采购单付 ¥188.00 ⇒ **出单成功**、`totalCents == 18800`、
+   余额变 −¥178.00、`money_ledger` 确有 1 行（证明"没拦住、也没静默丢弃"）。
+
+#### ⑤ FAQ 补两条（用户指名）
+
+`faq_page.dart`「账怎么记对」组内新增：
+
+- **「库存数和我自己算的对不上，是不是漏记了？」** —— 盘点会生成一条"实盘 − 账面"的
+  库存流水，差额就是盘亏/盘盈；核对办法是翻那天的盘点单看实盘与账面。
+- **「客户明明欠我 5 百，为什么这里只显示 5 块？」** —— 退货未退款时
+  「他欠我」和「我欠他」互相抵消，净额归零；教他打开往来方详情逐笔看。
+
+#### ⑥ 门禁
+
+`flutter analyze lib test` **0 issues** · root `flutter test` **697** 全过 ·
+core `dart test` **893** 全过（+5 余额提示）。
+
+截图：`docs/界面精修后截图/20261203-采购-余额不足提示.png`（橙字在账户行上方，保存按钮照常可点）。
