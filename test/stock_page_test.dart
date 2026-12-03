@@ -14,6 +14,7 @@ import 'package:shensuanzi/src/ui/document_detail_page.dart';
 import 'package:shensuanzi/src/ui/opening_stock_page.dart';
 import 'package:shensuanzi/src/ui/stock_flow_page.dart';
 import 'package:shensuanzi/src/ui/stock_page.dart';
+import 'package:shensuanzi/src/ui/wide_table.dart';
 import 'package:shensuanzi_app/shensuanzi_app.dart';
 import 'package:shensuanzi_core/shensuanzi_core.dart';
 import 'package:shensuanzi_core/sqlite_local.dart';
@@ -22,6 +23,23 @@ import 'support/fake_export.dart';
 
 void main() {
   useLocalSqlite();
+
+  /// 统一的"搭页面"入口（2026-12-03，提案 66 阶段 2 引入）。
+  ///
+  /// 宽屏（≥ 720）走表格、窄屏走卡片；本文件原有用例都在测**卡片**语义，
+  /// 而默认窗口 800×600 会落进表格分支 ⇒ 统一给窄窗口 600×1600。
+  /// 高度给足，否则列表懒加载不 build 首屏之外的行，`find.text` 会扑空。
+  Future<void> pumpPage(
+    WidgetTester tester,
+    Widget page, {
+    double width = 600,
+    double height = 1600,
+  }) async {
+    await tester.binding.setSurfaceSize(Size(width, height));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(page);
+    await tester.pumpAndSettle();
+  }
 
   late Directory box;
   late Db db;
@@ -235,7 +253,8 @@ void main() {
     ProductDao(db).insert(onlyLocal);
     enqueueSale('q-m14', onlyLocal.id, 1);
 
-    await tester.pumpWidget(
+    await pumpPage(
+      tester,
       page(
         stockDelta: StockDelta(db: db, queue: SyncQueueDao(db)),
       ),
@@ -258,7 +277,8 @@ void main() {
     buy(1); // 账面 1
     enqueueSale('q-f17', productId, 1); // 离线卖了 1，还没推给电脑
 
-    await tester.pumpWidget(
+    await pumpPage(
+      tester,
       page(
         stockDelta: StockDelta(db: db, queue: SyncQueueDao(db)),
       ),
@@ -295,7 +315,8 @@ void main() {
     buy(5); // 账面 5
     enqueueSale('q-t1', productId, 2); // 离线卖 2
 
-    await tester.pumpWidget(
+    await pumpPage(
+      tester,
       page(
         stockDelta: StockDelta(db: db, queue: SyncQueueDao(db)),
       ),
@@ -320,7 +341,7 @@ void main() {
     buy(5);
     enqueueSale('q-t2', productId, 2); // 桌面上本不该有队列；造一条证明它不被看见
 
-    await tester.pumpWidget(page()); // 不传 stockDelta = 桌面
+    await pumpPage(tester, page()); // 不传 stockDelta = 桌面
     await tester.pumpAndSettle();
 
     expect(
@@ -337,7 +358,8 @@ void main() {
     buy(6);
     enqueueSale('q-t3', productId, 2);
 
-    await tester.pumpWidget(
+    await pumpPage(
+      tester,
       page(
         stockDelta: StockDelta(db: db, queue: SyncQueueDao(db)),
       ),
@@ -371,7 +393,8 @@ void main() {
     ProductDao(db).insert(other);
     enqueueDoc('q-t4b', other.id, 1, 'purchase');
 
-    await tester.pumpWidget(
+    await pumpPage(
+      tester,
       page(
         stockDelta: StockDelta(db: db, queue: SyncQueueDao(db)),
       ),
@@ -412,7 +435,8 @@ void main() {
     );
     enqueueSale('q-t5', productId, 1); // 离线再卖 1
 
-    await tester.pumpWidget(
+    await pumpPage(
+      tester,
       page(
         stockDelta: StockDelta(db: db, queue: SyncQueueDao(db)),
       ),
@@ -433,7 +457,8 @@ void main() {
     enqueueSale('q-t6a', productId, 1); // −1
     enqueueDoc('q-t6b', productId, 5, 'purchase'); // +5
 
-    await tester.pumpWidget(
+    await pumpPage(
+      tester,
       page(
         stockDelta: StockDelta(db: db, queue: SyncQueueDao(db)),
       ),
@@ -471,7 +496,8 @@ void main() {
       ),
     );
 
-    await tester.pumpWidget(
+    await pumpPage(
+      tester,
       page(
         stockDelta: StockDelta(db: db, queue: SyncQueueDao(db)),
         pendingMarks: PendingMarks(SyncQueueDao(db)),
@@ -499,7 +525,7 @@ void main() {
   testWidgets('空库给「怎么办」：两段式空态（§AD-6）+ 首次入口文案（遗漏 2）', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     expect(find.text('还没有库存记录'), findsOneWidget);
@@ -512,7 +538,7 @@ void main() {
 
   testWidgets('入口文案切换：有流水后变「重新清点」（§AD 遗漏 2）', (WidgetTester tester) async {
     buy(3);
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page(), width: 1916, height: 790);
     await tester.pumpAndSettle();
 
     expect(find.text('重新清点'), findsOneWidget);
@@ -534,7 +560,7 @@ void main() {
       ),
       now: 1700000000000,
     );
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     expect(find.text('待校准'), findsOneWidget);
@@ -542,7 +568,7 @@ void main() {
 
     // 之后采购 3 件（3.50）→ 成本校准为 10.50，恢复正常金额显示
     buy(3);
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
     expect(find.text('待校准'), findsNothing);
     // ③乙：主数字是**均价**（10.50 ÷ 11 件 ≈ 0.95），总额降为小字
@@ -554,7 +580,7 @@ void main() {
     WidgetTester tester,
   ) async {
     buy(10);
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     expect(find.text('10'), findsOneWidget, reason: '在店可售主列');
@@ -577,7 +603,7 @@ void main() {
   // 点不中就等于「口径说明不存在」。
   testWidgets('Q5 点击区：成本口径 ⓘ 行 ≥ 44 高', (WidgetTester tester) async {
     buy(10);
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     final Size size = tester.getSize(find.byKey(const Key('stock-cost-info')));
@@ -590,19 +616,19 @@ void main() {
 
   testWidgets('三档颜色：卖到低于安全库存 → 橙提示；超卖 → 红提示', (WidgetTester tester) async {
     buy(10); // 安全库存 5
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     // 卖 6 件 → 在店可售 4 ≤ 安全库存 5 → 橙「低于安全库存 5」
     sell(6);
     // ⚠️ 页面只在 build 时读库 —— 测试里改了数据要**重新挂载**才会看到
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
     expect(find.textContaining('低于安全库存 5'), findsOneWidget);
 
     // 再卖 5 件 → 在店可售 -1 → 红「已超卖」（橙色提示消失）
     sell(5);
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
     expect(find.textContaining('已超卖'), findsOneWidget);
     expect(find.textContaining('低于安全库存'), findsNothing);
@@ -622,7 +648,7 @@ void main() {
     );
 
     buy(3);
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     // 2026-11-01（用户裁定 A1）：压货榜搬到库存页顶部后，
@@ -677,7 +703,7 @@ void main() {
     products.setActive('p-stopped', false, now: 1700000000000);
 
     final FakeExport fake = FakeExport();
-    await tester.pumpWidget(page(exports: fake));
+    await pumpPage(tester, page(exports: fake));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('export-stock')), findsOneWidget);
@@ -720,7 +746,8 @@ void main() {
   ) async {
     buy(10);
     sell(3);
-    await tester.pumpWidget(
+    await pumpPage(
+      tester,
       page(
         stockFlow: StockLedgerDao(db), // 桌面 = 主库实例化
         settlements: SettlementService(db: db, engine: RuleEngine(db)),
@@ -773,7 +800,8 @@ void main() {
 
   testWidgets('#27：手机壳流水页 —— 镜像可读（非空）、无成本列、行不可点', (WidgetTester tester) async {
     buy(6);
-    await tester.pumpWidget(
+    await pumpPage(
+      tester,
       page(
         mobileShell: true,
         // 手机壳 = 镜像实例化（测试同库模拟同源接线）—— 裁定②的「非空」断言：
@@ -812,7 +840,8 @@ void main() {
       clock: () => 1700000000000,
     );
 
-    await tester.pumpWidget(
+    await pumpPage(
+      tester,
       page(
         mobileShell: true,
         documentSink: sink,
@@ -885,7 +914,8 @@ void main() {
   });
 
   testWidgets('#27：新建商品补充入口 —— 手机壳在场、桌面缺省不在', (WidgetTester tester) async {
-    await tester.pumpWidget(
+    await pumpPage(
+      tester,
       page(
         mobileShell: true,
         masterDataSink: QueueMasterSink(mirror: db, queue: SyncQueueDao(db)),
@@ -896,7 +926,7 @@ void main() {
     expect(find.byKey(const Key('stock-create-product')), findsOneWidget);
 
     // 桌面缺省（无 sink / 非手机壳）⇒ 不在场（桌面建档在「商品」页）
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('stock-create-product')), findsNothing);
   });
@@ -997,7 +1027,7 @@ void main() {
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     expect(
@@ -1043,7 +1073,7 @@ void main() {
   // 现在默认收起成一行摘要：搜索框回到第一屏，「定位到压货榜」仍然成立。
   testWidgets('A1 修正：压货榜默认收起，搜索框留在第一屏，点开才展开', (WidgetTester tester) async {
     buy(3);
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     expect(
@@ -1083,7 +1113,7 @@ void main() {
   });
 
   testWidgets('搜索：有真实总数、× 能清空', (WidgetTester tester) async {
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     expect(find.textContaining('共 1 个商品'), findsOneWidget);
@@ -1123,7 +1153,7 @@ void main() {
       ),
     );
 
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     // ① 没搜索词时**不显示**这一行（日常不占地方）
@@ -1153,7 +1183,7 @@ void main() {
   });
 
   testWidgets('搜索过滤项：切了字段搜不到时，必须说清「只在哪儿找」', (WidgetTester tester) async {
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byKey(const Key('stock-search')), 'P0001');
@@ -1184,7 +1214,7 @@ void main() {
   // 被拉到两端，中间还夹着一个 4px 的"空档项"，读起来像标签在管别的东西。
   testWidgets('F6：成本标签与它的金额贴在一起（不能各占一端）', (WidgetTester tester) async {
     buy(2); // 2 × ¥3.50 ⇒ 均价 ¥3.50、共 ¥7.00
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     final Rect label = tester.getRect(find.text('成本（均价）'));
@@ -1230,7 +1260,7 @@ void main() {
       );
     }
 
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     expect(
@@ -1249,7 +1279,7 @@ void main() {
   //   ③ 手机端的**未同步**会让「不缺」变成「缺」—— 与库存页大字同口径。
   group('缺货榜（提案 61）', () {
     testWidgets('默认收起，点开出现该补货行（安全库存 5 / 账面 0）', (WidgetTester tester) async {
-      await tester.pumpWidget(page());
+      await pumpPage(tester, page());
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('low-stock-card')), findsNothing);
@@ -1284,7 +1314,7 @@ void main() {
       buy(1);
       sell(5); // 账面 −4 ⇒ 在店可售 −4
 
-      await tester.pumpWidget(page());
+      await pumpPage(tester, page());
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.byKey(const Key('low-stock-expand')));
       await tester.pumpAndSettle();
@@ -1302,12 +1332,13 @@ void main() {
       enqueueSale('q-low-stock', productId, 4); // 离线卖 4 ⇒ 在店可售 4
 
       // 桌面：unsynced ≡ 0 ⇒ 8 > 5 ⇒ 不进榜（只剩「没有要补的货」）
-      await tester.pumpWidget(page());
+      await pumpPage(tester, page());
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('low-stock-expand')), findsNothing);
 
       // 手机：带 stockDelta ⇒ 在店可售 4 ≤ 5 ⇒ 缺货
-      await tester.pumpWidget(
+      await pumpPage(
+        tester,
         page(
           stockDelta: StockDelta(db: db, queue: SyncQueueDao(db)),
         ),
@@ -1327,7 +1358,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(160, 1080));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
@@ -1339,7 +1370,7 @@ void main() {
   // 同步跑会把整窗按住 —— 这两条钉的是「不再按住」。
   testWidgets('乙：有库路径 ⇒ 先出载入态，算完出列表', (WidgetTester tester) async {
     buy(3);
-    await tester.pumpWidget(page(dbPath: db.path));
+    await pumpPage(tester, page(dbPath: db.path));
     await tester.pump();
 
     expect(
@@ -1366,7 +1397,7 @@ void main() {
 
   testWidgets('乙：库路径打不开 ⇒ 错误条 + 重试，不是一直转圈', (WidgetTester tester) async {
     buy(3);
-    await tester.pumpWidget(page(dbPath: p.join(box.path, 'not-there.db')));
+    await pumpPage(tester, page(dbPath: p.join(box.path, 'not-there.db')));
     for (
       int i = 0;
       i < 300 && find.byKey(const Key('stock-load-error')).evaluate().isEmpty;
@@ -1395,7 +1426,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     buy(3);
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page(), width: 1916, height: 790);
     await tester.pumpAndSettle();
 
     final Rect viewport = tester.getRect(find.byType(CustomScrollView).first);
@@ -1415,7 +1446,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     buy(3);
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     expect(tester.getRect(find.text('库存')).left, closeTo(20, 1));
@@ -1429,7 +1460,8 @@ void main() {
   testWidgets('商品流水：每行显示"截至本行"的累计数量', (WidgetTester tester) async {
     buy(10);
     sell(3);
-    await tester.pumpWidget(
+    await pumpPage(
+      tester,
       page(
         stockFlow: StockLedgerDao(db),
         settlements: SettlementService(db: db, engine: RuleEngine(db)),
@@ -1460,7 +1492,8 @@ void main() {
 
     buy(10);
     sell(3);
-    await tester.pumpWidget(
+    await pumpPage(
+      tester,
       page(
         stockFlow: StockLedgerDao(db),
         settlements: SettlementService(db: db, engine: RuleEngine(db)),
@@ -1484,7 +1517,8 @@ void main() {
   testWidgets('商品流水：导出按钮不压第一行', (WidgetTester tester) async {
     buy(10);
     sell(3);
-    await tester.pumpWidget(
+    await pumpPage(
+      tester,
       page(
         stockFlow: StockLedgerDao(db),
         settlements: SettlementService(db: db, engine: RuleEngine(db)),
@@ -1523,13 +1557,16 @@ void main() {
     addTearDown(tester.view.reset);
 
     buy(10);
-    await tester.pumpWidget(
+    await pumpPage(
+      tester,
       page(
         stockFlow: StockLedgerDao(db),
         settlements: SettlementService(db: db, engine: RuleEngine(db)),
         deliveries: DeliveryService(engine: RuleEngine(db), queries: queries),
         exports: FakeExport(),
       ),
+      width: 1916,
+      height: 790,
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text('红富士苹果').last);
@@ -1548,6 +1585,67 @@ void main() {
       tester.getRect(firstRow).left,
       closeTo(418, 1.5),
       reason: '(1916 − 1080) / 2 = 418 —— 行随内容列居中',
+    );
+  });
+
+  // ================================================== 宽屏表格（提案 66 阶段 2）
+  //
+  // 四件套：宽屏有表 / 窄屏回卡片 / 720 临界 / 点行走同一回调。
+
+  testWidgets('库存宽屏 1200 ⇒ 表格：表头在、行数 = 商品数、卡片容器不在', (
+    WidgetTester tester,
+  ) async {
+    buy(3);
+    await pumpPage(tester, page(), width: 1200, height: 900);
+
+    expect(find.byKey(const Key('wide-table-header-stock')), findsOneWidget);
+    expect(find.text('编码'), findsOneWidget);
+    expect(find.text('安全库存'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate((Widget w) => w is WideTableRow),
+      findsNWidgets(ProductDao(db).findAllForExport().length),
+    );
+    expect(find.byKey(const Key('stock-rows')), findsNothing);
+    // 口径不能变：大字仍是同一个 Key、同一个数
+    expect(
+      tester.widget<Text>(find.byKey(Key('stock-instore-$productId'))).data,
+      '3',
+    );
+  });
+
+  testWidgets('库存窄屏 600 ⇒ 仍走卡片', (WidgetTester tester) async {
+    buy(3);
+    await pumpPage(tester, page(), width: 600);
+
+    expect(find.byKey(const Key('wide-table-header-stock')), findsNothing);
+    expect(find.byKey(const Key('stock-rows')), findsOneWidget);
+    expect(find.textContaining('红富士苹果'), findsWidgets);
+  });
+
+  testWidgets('库存 720 临界：720 走表格、719 走卡片', (WidgetTester tester) async {
+    buy(3);
+    await pumpPage(tester, page(), width: 720, height: 900);
+    expect(find.byKey(const Key('wide-table-header-stock')), findsOneWidget);
+
+    await pumpPage(tester, page(), width: 719, height: 900);
+    expect(find.byKey(const Key('wide-table-header-stock')), findsNothing);
+  });
+
+  testWidgets('库存表格：负库存行有浅红底，金额列不裁字', (WidgetTester tester) async {
+    sell(2); // 没进货就卖 ⇒ 负库存
+    await pumpPage(tester, page(), width: 1200, height: 900);
+
+    // `stock-row-*` 挂在外层行组件上 ⇒ 往下找它渲染出的 WideTableRow
+    final WideTableRow row = tester.widget<WideTableRow>(
+      find.descendant(
+        of: find.byKey(Key('stock-row-$productId')),
+        matching: find.byType(WideTableRow),
+      ),
+    );
+    expect(row.highlight, isNotNull, reason: '负库存整行要被看见，不只是数字变红');
+    expect(
+      tester.widget<Text>(find.byKey(Key('stock-instore-$productId'))).data,
+      '-2',
     );
   });
 }

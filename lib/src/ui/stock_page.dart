@@ -48,6 +48,7 @@ import 'list_scaffold.dart';
 import 'low_stock_card.dart';
 import 'opening_stock_page.dart';
 import 'page_width.dart';
+import 'wide_table.dart';
 import 'scaled.dart';
 import 'snapshot_cache.dart';
 import 'shortage.dart';
@@ -113,6 +114,9 @@ StockAggregates loadStockAggregatesSync({
 }
 
 /// 库存查询页。
+/// 库存列表切表格的最小宽度（与单据页/开单页同值 720）
+const double kStockTableMinWidth = 720;
+
 class StockPage extends StatefulWidget {
   const StockPage({
     super.key,
@@ -982,244 +986,303 @@ class _StockPageState extends State<StockPage> {
         widget.canCreateProducts &&
         widget.masterDataSink != null;
 
-    Widget buildList(double inset) => CustomScrollView(
-      slivers: <Widget>[
-        SliverPadding(
-          padding: EdgeInsets.fromLTRB(inset, 16, inset, 0),
-          sliver: SliverToBoxAdapter(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                // §BH·六 B1c·补（2026-10-04 真机反馈：超大字号下标题被按钮挤成竖排）：
-                // 换 Wrap —— 宽屏 spaceBetween 与原右对齐一致，窄屏自动换行
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: <Widget>[
-                    // §AD 遗漏 2：入口按钮（文案按首次 / 再次区分）
-                    Text('库存', style: theme.textTheme.titleLarge),
-                    // ⚠️ 动作按钮必须**收成一组**再进 spaceBetween（2026-11-22）：
-                    // 从前三个子项（标题 / 导出 / 清点）直接铺在 spaceBetween 里，
-                    // spaceBetween 会把**中间那个**摆到工作区正中 ——
-                    // 用户截图里「导出库存」在中间、「重新清点」在最右就是这么来的。
-                    // 现在：标题左、这一组整体靠右，两者之间才是真正的空白。
-                    Wrap(
-                      alignment: WrapAlignment.end,
-                      spacing: 8,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: <Widget>[
-                        if (widget.exports != null)
-                          ExportButton(
-                            key: const Key('export-stock'),
-                            // AF-2：说清导的是「有流水或有库存」的那批
-                            label: '导出库存',
-                            export: () => widget.exports!.write(
-                              stockExportTable(
-                                // AF-12：**含停用** —— 停用但有库存的商品也要能对账
-                                //（页面上看不到它们，但导出的账里不能少）
-                                products: widget.products.listForExport(),
-                                book: book,
-                                inTransit: inTransit,
-                                cost: cost,
+    // 2026-12-03（提案 66 阶段 2）：宽屏走表格、窄屏保持卡片。
+    Widget buildList(double inset, double width) {
+      final bool useTable = width >= scaledOf(context, kStockTableMinWidth);
+      // 「未同步」列只在**真有未同步**时出现（桌面恒 0 ⇒ 整列是 —，纯占地方）
+      final bool showUnsynced = unsyncedByProduct.values.any((int v) => v != 0);
+      return CustomScrollView(
+        slivers: <Widget>[
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(inset, 16, inset, 0),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  // §BH·六 B1c·补（2026-10-04 真机反馈：超大字号下标题被按钮挤成竖排）：
+                  // 换 Wrap —— 宽屏 spaceBetween 与原右对齐一致，窄屏自动换行
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: <Widget>[
+                      // §AD 遗漏 2：入口按钮（文案按首次 / 再次区分）
+                      Text('库存', style: theme.textTheme.titleLarge),
+                      // ⚠️ 动作按钮必须**收成一组**再进 spaceBetween（2026-11-22）：
+                      // 从前三个子项（标题 / 导出 / 清点）直接铺在 spaceBetween 里，
+                      // spaceBetween 会把**中间那个**摆到工作区正中 ——
+                      // 用户截图里「导出库存」在中间、「重新清点」在最右就是这么来的。
+                      // 现在：标题左、这一组整体靠右，两者之间才是真正的空白。
+                      Wrap(
+                        alignment: WrapAlignment.end,
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: <Widget>[
+                          if (widget.exports != null)
+                            ExportButton(
+                              key: const Key('export-stock'),
+                              // AF-2：说清导的是「有流水或有库存」的那批
+                              label: '导出库存',
+                              export: () => widget.exports!.write(
+                                stockExportTable(
+                                  // AF-12：**含停用** —— 停用但有库存的商品也要能对账
+                                  //（页面上看不到它们，但导出的账里不能少）
+                                  products: widget.products.listForExport(),
+                                  book: book,
+                                  inTransit: inTransit,
+                                  cost: cost,
+                                ),
                               ),
                             ),
-                          ),
-                        if (canStocktake)
-                          TextButton.icon(
-                            key: const Key('stock-open-entry'),
-                            // 2026-12-01：手机上行内空间紧 ⇒ 收紧内边距（不变小到难点）
-                            style: widget.mobileShell
-                                ? TextButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                    ),
-                                    minimumSize: const Size(0, 40),
-                                    tapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
-                                  )
-                                : null,
-                            // 2026-10-20（§CV·七十八）：手机端**也能清点** —— 清点单走
-                            // 单据通道入队，差额由主机算（客户端零规则）。原引导删除。
-                            //
-                            // 2026-10-31：只读降级时**整个入口不显示**（见 `canStocktake`）
-                            onPressed: () =>
-                                setState(() => _showOpening = true),
-                            icon: const Icon(
-                              Icons.inventory_2_outlined,
-                              size: 18,
+                          if (canStocktake)
+                            TextButton.icon(
+                              key: const Key('stock-open-entry'),
+                              // 2026-12-01：手机上行内空间紧 ⇒ 收紧内边距（不变小到难点）
+                              style: widget.mobileShell
+                                  ? TextButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                      ),
+                                      minimumSize: const Size(0, 40),
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                    )
+                                  : null,
+                              // 2026-10-20（§CV·七十八）：手机端**也能清点** —— 清点单走
+                              // 单据通道入队，差额由主机算（客户端零规则）。原引导删除。
+                              //
+                              // 2026-10-31：只读降级时**整个入口不显示**（见 `canStocktake`）
+                              onPressed: () =>
+                                  setState(() => _showOpening = true),
+                              icon: const Icon(
+                                Icons.inventory_2_outlined,
+                                size: 18,
+                              ),
+                              label: Text(hasAnyLedger ? '重新清点' : '录入现有货物'),
                             ),
-                            label: Text(hasAnyLedger ? '重新清点' : '录入现有货物'),
-                          ),
-                        // 2026-12-01（真机）：**「新建商品」不在这里了** ——
-                        // 它和导出/清点挤在同一行，手机上被挤到第二行（截图 3）。
-                        // 现在它是右下角的 FAB（见 `_canCreateProduct` 与 Scaffold），
-                        // 这一组只留两个"看/查"动作，右对齐、紧凑。
-                      ],
-                    ),
-                  ],
-                ),
+                          // 2026-12-01（真机）：**「新建商品」不在这里了** ——
+                          // 它和导出/清点挤在同一行，手机上被挤到第二行（截图 3）。
+                          // 现在它是右下角的 FAB（见 `_canCreateProduct` 与 Scaffold），
+                          // 这一组只留两个"看/查"动作，右对齐、紧凑。
+                        ],
+                      ),
+                    ],
+                  ),
 
-                // 甲（2026-11-21）：命中上次快照时明说「还会变」
-                if (_refreshing)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      '正在刷新…（先显示上次的数字，算完会更新）',
-                      key: const Key('stock-refreshing'),
-                      style: TextStyle(
-                        height: 1.6,
-                        color: theme.textTheme.bodySmall?.color,
+                  // 甲（2026-11-21）：命中上次快照时明说「还会变」
+                  if (_refreshing)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        '正在刷新…（先显示上次的数字，算完会更新）',
+                        key: const Key('stock-refreshing'),
+                        style: TextStyle(
+                          height: 1.6,
+                          color: theme.textTheme.bodySmall?.color,
+                        ),
                       ),
                     ),
-                  ),
 
-                // 两张榜（提案 61 §四 决策 3 甲）：**缺货榜在前、压货榜在后**，
-                // 宽屏并排、窄屏（或大字号）上下叠。缺货要行动，压货只是知晓 ——
-                // 目标用户的注意力在上面。
-                _boards(theme, lowStock),
-                const SizedBox(height: 4),
-                Text(
-                  '「在店可售」= 账面库存 − 送货在途；低库存按它判断。',
-                  style: TextStyle(
-                    height: 1.6,
-                    color: theme.textTheme.bodySmall?.color,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                // 批 3 第 16 条：换成共用列表头（补 × 清空 + 真实总数 + 防抖）
-                ListHeader(
-                  searchKey: const Key('stock-search'),
-                  controller: _query,
-                  hintText: '商品名 / 编码 / 条码（可扫码）',
-                  onQueryChanged: (String q) => setState(() {
-                    _searchText = q.trim();
-                    // 搜索词清空 ⇒ 「在哪儿找」也回到「全部」。
-                    // 否则下次搜索还停在「条码」上，用户会以为搜不到货。
-                    if (_searchText.isEmpty) {
-                      _searchField = StockSearchField.all;
-                    }
-                  }),
-                  // 2026-11-11：搜索时可选「在哪儿找」（全部 / 商品名 / 编码 / 条码）
-                  leading: _searchFieldChips(),
-                  countText: _searchText.isEmpty
-                      ? '共 ${all.length} 个商品'
-                      : '找到 ${matched.length} 个 / 共 ${all.length} 个',
-                ),
-                const SizedBox(height: 4),
-                // 遗漏 5：默认隐藏零流水商品，开关让「建了还没进货」的也能看。
-                // 用 CheckboxListTile 而不是 Row(Checkbox+Text) —— **整行可点**：
-                // 用户（和测试）自然会点文字，点文字必须能切换。
-                CheckboxListTile(
-                  dense: true,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                  title: const Text('显示全部（含没进过货的商品）'),
-                  // ⚠️ CheckboxListTile 没有 `trailing` 参数（那是 ListTile 的，
-                  // 尾部被 checkbox 占了）—— 计数放 subtitle
-                  subtitle: hiddenCount > 0
-                      ? Text(
-                          '已隐藏 $hiddenCount 个',
-                          style: TextStyle(
-                            height: 1.6,
-                            color: theme.textTheme.bodySmall?.color,
-                          ),
-                        )
-                      : null,
-                  value: _showAll,
-                  onChanged: (bool? value) =>
-                      setState(() => _showAll = value ?? false),
-                ),
-                const SizedBox(height: 8),
-                if (shown.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 24),
-                    child: Column(
-                      children: <Widget>[
-                        Text(
-                          widget.mobileShell && _searchText.isEmpty
-                              ? mirrorEmptyMessage('库存数字')
-                              : _searchText.isEmpty
-                              ? '还没有库存记录'
-                              // 选了具体字段又没结果 ⇒ 必须说「你只在哪儿找了」，
-                              // 否则用户会以为「店里没这个货」。
-                              // 2026-11-11 真机上就出现过：搜「6」命中全部，
-                              // 反倒是「搜不到」时要解释清楚才安全。
-                              : _searchField == StockSearchField.all
-                              ? '没有匹配的商品。'
-                              : '只在「${_searchFieldLabel()}」里找，没有匹配。'
-                                    '\n可以点上面的「全部」再试一次。',
-                          textAlign: TextAlign.center,
-                          key: const Key('stock-search-empty'),
-                          style: TextStyle(height: 1.8, color: theme.hintColor),
-                        ),
-                        // §AD-6：空态两段式 —— 首段给「开店」场景，次段给「日常」场景
-                        // （手机端期初录入被引导接管 ⇒ 不展示这段，裁定六的空态文案顶上）
-                        if (_searchText.isEmpty &&
-                            !widget.mobileShell) ...<Widget>[
-                          const SizedBox(height: 8),
-                          Card(
-                            child: Padding(
-                              padding: const EdgeInsets.all(16),
-                              child: Column(
-                                children: <Widget>[
-                                  const Text(
-                                    '店里已经有货？',
-                                    style: TextStyle(height: 1.8),
-                                  ),
-                                  Text(
-                                    '点右上角的「录入现有货物」，一次记进来',
-                                    style: TextStyle(
-                                      height: 1.8,
-                                      color: theme.textTheme.bodySmall?.color,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            '以后新进的货，走「采购入库」',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              height: 1.8,
-                              color: theme.textTheme.bodySmall?.color,
-                            ),
-                          ),
-                        ],
-                      ],
+                  // 两张榜（提案 61 §四 决策 3 甲）：**缺货榜在前、压货榜在后**，
+                  // 宽屏并排、窄屏（或大字号）上下叠。缺货要行动，压货只是知晓 ——
+                  // 目标用户的注意力在上面。
+                  _boards(theme, lowStock),
+                  const SizedBox(height: 4),
+                  Text(
+                    '「在店可售」= 账面库存 − 送货在途；低库存按它判断。',
+                    style: TextStyle(
+                      height: 1.6,
+                      color: theme.textTheme.bodySmall?.color,
                     ),
                   ),
-              ],
+                  const SizedBox(height: 12),
+                  // 批 3 第 16 条：换成共用列表头（补 × 清空 + 真实总数 + 防抖）
+                  ListHeader(
+                    searchKey: const Key('stock-search'),
+                    controller: _query,
+                    hintText: '商品名 / 编码 / 条码（可扫码）',
+                    onQueryChanged: (String q) => setState(() {
+                      _searchText = q.trim();
+                      // 搜索词清空 ⇒ 「在哪儿找」也回到「全部」。
+                      // 否则下次搜索还停在「条码」上，用户会以为搜不到货。
+                      if (_searchText.isEmpty) {
+                        _searchField = StockSearchField.all;
+                      }
+                    }),
+                    // 2026-11-11：搜索时可选「在哪儿找」（全部 / 商品名 / 编码 / 条码）
+                    leading: _searchFieldChips(),
+                    countText: _searchText.isEmpty
+                        ? '共 ${all.length} 个商品'
+                        : '找到 ${matched.length} 个 / 共 ${all.length} 个',
+                  ),
+                  const SizedBox(height: 4),
+                  // 遗漏 5：默认隐藏零流水商品，开关让「建了还没进货」的也能看。
+                  // 用 CheckboxListTile 而不是 Row(Checkbox+Text) —— **整行可点**：
+                  // 用户（和测试）自然会点文字，点文字必须能切换。
+                  CheckboxListTile(
+                    dense: true,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                    title: const Text('显示全部（含没进过货的商品）'),
+                    // ⚠️ CheckboxListTile 没有 `trailing` 参数（那是 ListTile 的，
+                    // 尾部被 checkbox 占了）—— 计数放 subtitle
+                    subtitle: hiddenCount > 0
+                        ? Text(
+                            '已隐藏 $hiddenCount 个',
+                            style: TextStyle(
+                              height: 1.6,
+                              color: theme.textTheme.bodySmall?.color,
+                            ),
+                          )
+                        : null,
+                    value: _showAll,
+                    onChanged: (bool? value) =>
+                        setState(() => _showAll = value ?? false),
+                  ),
+                  const SizedBox(height: 8),
+                  if (shown.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 24),
+                      child: Column(
+                        children: <Widget>[
+                          Text(
+                            widget.mobileShell && _searchText.isEmpty
+                                ? mirrorEmptyMessage('库存数字')
+                                : _searchText.isEmpty
+                                ? '还没有库存记录'
+                                // 选了具体字段又没结果 ⇒ 必须说「你只在哪儿找了」，
+                                // 否则用户会以为「店里没这个货」。
+                                // 2026-11-11 真机上就出现过：搜「6」命中全部，
+                                // 反倒是「搜不到」时要解释清楚才安全。
+                                : _searchField == StockSearchField.all
+                                ? '没有匹配的商品。'
+                                : '只在「${_searchFieldLabel()}」里找，没有匹配。'
+                                      '\n可以点上面的「全部」再试一次。',
+                            textAlign: TextAlign.center,
+                            key: const Key('stock-search-empty'),
+                            style: TextStyle(
+                              height: 1.8,
+                              color: theme.hintColor,
+                            ),
+                          ),
+                          // §AD-6：空态两段式 —— 首段给「开店」场景，次段给「日常」场景
+                          // （手机端期初录入被引导接管 ⇒ 不展示这段，裁定六的空态文案顶上）
+                          if (_searchText.isEmpty &&
+                              !widget.mobileShell) ...<Widget>[
+                            const SizedBox(height: 8),
+                            Card(
+                              child: Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Column(
+                                  children: <Widget>[
+                                    const Text(
+                                      '店里已经有货？',
+                                      style: TextStyle(height: 1.8),
+                                    ),
+                                    Text(
+                                      '点右上角的「录入现有货物」，一次记进来',
+                                      style: TextStyle(
+                                        height: 1.8,
+                                        color: theme.textTheme.bodySmall?.color,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              '以后新进的货，走「采购入库」',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                height: 1.8,
+                                color: theme.textTheme.bodySmall?.color,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
-        ),
-        if (shown.isNotEmpty)
-          cardRowsSliver(
-            key: const Key('stock-rows'),
-            itemCount: shown.length,
-            padding: EdgeInsets.symmetric(horizontal: inset),
-            itemBuilder: (BuildContext context, int i) => _StockRow(
-              product: shown[i],
-              book: book[shown[i].id] ?? 0,
-              inTransit: inTransit[shown[i].id] ?? 0,
-              costCents: cost[shown[i].id] ?? 0,
-              everInbound: inbound.contains(shown[i].id),
-              unsynced: unsyncedByProduct[shown[i].id] ?? 0,
-              openingPending: openingPending[shown[i].id],
-              onOpen: widget.stockFlow == null
-                  ? null
-                  : () => _openStockFlow(context, shown[i]),
-              delta: widget.stockDelta,
+          if (shown.isNotEmpty && useTable)
+            SliverPadding(
+              padding: EdgeInsets.symmetric(horizontal: inset),
+              sliver: SliverList(
+                delegate: SliverChildListDelegate(<Widget>[
+                  WideTableHeader(
+                    keySuffix: 'stock',
+                    cells: <WideCell>[
+                      WideCell(const Text('编码'), const WideCol(2)),
+                      WideCell(const Text('商品'), const WideCol(6)),
+                      WideCell(
+                        const Text('在店可售'),
+                        const WideCol(3, align: TextAlign.right),
+                      ),
+                      if (showUnsynced)
+                        WideCell(
+                          const Text('未同步'),
+                          const WideCol(2, align: TextAlign.right),
+                        ),
+                      WideCell(
+                        const Text('成本（均价）'),
+                        const WideCol(3, align: TextAlign.right),
+                      ),
+                      WideCell(
+                        const Text('安全库存'),
+                        const WideCol(3, align: TextAlign.right),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  for (int i = 0; i < shown.length; i++) ...<Widget>[
+                    if (i > 0) const Divider(height: 1),
+                    _StockTableRow(
+                      key: Key('stock-row-${shown[i].id}'),
+                      product: shown[i],
+                      book: book[shown[i].id] ?? 0,
+                      inTransit: inTransit[shown[i].id] ?? 0,
+                      costCents: cost[shown[i].id] ?? 0,
+                      everInbound: inbound.contains(shown[i].id),
+                      unsynced: unsyncedByProduct[shown[i].id] ?? 0,
+                      openingPending: openingPending[shown[i].id],
+                      showUnsynced: showUnsynced,
+                      onOpen: widget.stockFlow == null
+                          ? null
+                          : () => _openStockFlow(context, shown[i]),
+                    ),
+                  ],
+                ]),
+              ),
+            )
+          else if (shown.isNotEmpty)
+            cardRowsSliver(
+              key: const Key('stock-rows'),
+              itemCount: shown.length,
+              padding: EdgeInsets.symmetric(horizontal: inset),
+              itemBuilder: (BuildContext context, int i) => _StockRow(
+                product: shown[i],
+                book: book[shown[i].id] ?? 0,
+                inTransit: inTransit[shown[i].id] ?? 0,
+                costCents: cost[shown[i].id] ?? 0,
+                everInbound: inbound.contains(shown[i].id),
+                unsynced: unsyncedByProduct[shown[i].id] ?? 0,
+                openingPending: openingPending[shown[i].id],
+                onOpen: widget.stockFlow == null
+                    ? null
+                    : () => _openStockFlow(context, shown[i]),
+                delta: widget.stockDelta,
+              ),
             ),
-          ),
-        // 有 FAB 时多留一段，别让最后一行被它盖住（2026-12-01）
-        SliverToBoxAdapter(child: SizedBox(height: showCreateFab ? 96 : 24)),
-      ],
-    );
+          // 有 FAB 时多留一段，别让最后一行被它盖住（2026-12-01）
+          SliverToBoxAdapter(child: SizedBox(height: showCreateFab ? 96 : 24)),
+        ],
+      );
+    }
 
     return Scaffold(
       floatingActionButton: showCreateFab
@@ -1233,7 +1296,10 @@ class _StockPageState extends State<StockPage> {
       body: SafeArea(
         child: LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) =>
-              buildList(pageContentInset(constraints.maxWidth)),
+              buildList(
+                pageContentInset(constraints.maxWidth),
+                constraints.maxWidth,
+              ),
         ),
       ),
     );
@@ -1704,4 +1770,182 @@ class StockSearchField {
   static const String name = 'name';
   static const String code = 'code';
   static const String barcode = 'barcode';
+}
+
+/// 库存列表·宽屏表格的一行（2026-12-03，提案 66 阶段 2）。
+///
+/// **口径与卡片版完全一致**：在店可售走 `effectiveInStoreOf`、
+/// 成本三态（未进货 / 待校准 / 均价）同一套判断 —— 只是把同一批数字排成一行。
+class _StockTableRow extends StatelessWidget {
+  const _StockTableRow({
+    super.key,
+    required this.product,
+    required this.book,
+    required this.inTransit,
+    required this.costCents,
+    required this.everInbound,
+    this.unsynced = 0,
+    this.openingPending,
+    this.showUnsynced = false,
+    this.onOpen,
+  });
+
+  final Product product;
+  final int book;
+  final int inTransit;
+  final int costCents;
+  final bool everInbound;
+  final int unsynced;
+  final int? openingPending;
+  final bool showUnsynced;
+  final VoidCallback? onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final int inStore = effectiveInStoreOf(
+      book: book,
+      unsynced: unsynced,
+      inTransit: inTransit,
+    );
+    final bool approximate = unsynced != 0 || openingPending != null;
+    final int safety = product.safetyStock;
+    final bool negative = inStore < 0;
+    final bool low = !negative && safety > 0 && inStore <= safety;
+    final Color mainColor = negative
+        ? theme.colorScheme.error
+        : low
+        ? AppColors.warningOrange
+        : theme.colorScheme.onSurface;
+
+    final TextStyle base = TextStyle(
+      height: 1.6,
+      fontSize: theme.textTheme.bodyMedium?.fontSize,
+    );
+    final TextStyle dim = TextStyle(
+      height: 1.6,
+      fontSize: theme.textTheme.bodySmall?.fontSize,
+      color: theme.textTheme.bodySmall?.color,
+    );
+
+    // 成本三态（与卡片版同源）：未进货 / 待校准 / 均价
+    final Widget costCell;
+    if (!everInbound) {
+      costCell = Text('未进货', style: dim.copyWith(fontWeight: FontWeight.w600));
+    } else if (costCents == 0) {
+      costCell = Text('待校准', style: dim.copyWith(fontWeight: FontWeight.w600));
+    } else if (book > 0) {
+      costCell = FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerRight,
+        child: Text(
+          '¥ ${Money.format(Money.divideRoundHalfUp(costCents, book))}',
+          maxLines: 1,
+          style: dim.copyWith(
+            fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+          ),
+        ),
+      );
+    } else {
+      // 没货但还有成本（先卖后补）—— 显示总额，卡片版会用小字解释缘由
+      costCell = FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerRight,
+        child: Text(
+          '¥ ${Money.format(costCents)}',
+          maxLines: 1,
+          style: dim.copyWith(
+            fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+          ),
+        ),
+      );
+    }
+
+    return WideTableRow(
+      onTap: onOpen,
+      // 负库存行浅红底（卡片版是数字变红；一整行都该被看见）
+      highlight: negative
+          ? theme.colorScheme.error.withValues(alpha: 0.06)
+          : null,
+      cells: <WideCell>[
+        WideCell(
+          Text(
+            product.code,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: dim,
+          ),
+          const WideCol(2),
+        ),
+        WideCell(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                product.packageNote == null
+                    ? product.name
+                    : '${product.name}（${product.packageNote}）',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: base.copyWith(fontWeight: FontWeight.w600),
+              ),
+              if (openingPending != null)
+                Text(
+                  '期初 $openingPending（${product.unit}）待同步',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    height: 1.6,
+                    fontSize: 11,
+                    color: theme.hintColor,
+                  ),
+                ),
+            ],
+          ),
+          const WideCol(6),
+        ),
+        WideCell(
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: Text(
+              approximate ? '≈ $inStore' : '$inStore',
+              key: Key('stock-instore-${product.id}'),
+              maxLines: 1,
+              style: base.copyWith(
+                fontWeight: FontWeight.w700,
+                color: mainColor,
+                fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          const WideCol(3, align: TextAlign.right),
+        ),
+        if (showUnsynced)
+          WideCell(
+            Text(
+              unsynced == 0 ? '—' : '${unsynced > 0 ? '+' : ''}$unsynced',
+              maxLines: 1,
+              style: dim.copyWith(
+                color: unsynced == 0 ? null : AppColors.warningOrange,
+                fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+              ),
+            ),
+            const WideCol(2, align: TextAlign.right),
+          ),
+        WideCell(costCell, const WideCol(3, align: TextAlign.right)),
+        WideCell(
+          Text(
+            safety == 0 ? '未设' : '$safety',
+            maxLines: 1,
+            style: dim.copyWith(
+              fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+            ),
+          ),
+          const WideCol(3, align: TextAlign.right),
+        ),
+      ],
+    );
+  }
 }
