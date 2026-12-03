@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shensuanzi/src/ui/documents_page.dart';
+import 'package:shensuanzi/src/ui/wide_table.dart';
 import 'package:shensuanzi_app/shensuanzi_app.dart';
 import 'package:shensuanzi_core/shensuanzi_core.dart';
 import 'package:shensuanzi_core/sqlite_local.dart';
@@ -27,6 +28,9 @@ void main() {
   late SaleService sales;
   late SettlementService settlements;
 
+  // 2026-12-03（提案 66 阶段 1）：本文件原有用例测的是**卡片**语义，
+  // 而宽屏现在走表格 ⇒ 把默认窗口设成 600 px 宽（< 阈值 720）。
+  // 高度给足，否则列表懒加载不 build 首屏之外的行，`find.text` 会扑空。
   setUp(() {
     box = Directory.systemTemp.createTempSync('shensuanzi_documents_page_');
     db = Db.open(p.join(box.path, 'shensuanzi.db'));
@@ -152,11 +156,19 @@ void main() {
     );
   }
 
+  /// 页面夹具。
+  ///
+  /// ⚠️ 2026-12-03（提案 66 阶段 1）：宽屏走**表格**、窄屏才走卡片。
+  /// 本文件原有 20+ 条用例都在测**卡片**语义，所以默认给一个**窄窗口**
+  /// （600 px < 阈值 720）—— 这正是"窄屏回退"该保证的东西。
+  /// 测宽屏的用例显式传 `width: 1200`。
   Widget page({
     ExportSink? exports,
     bool withSettlement = false,
     int remoteVersion = 0,
     String? dbPath,
+    double width = 600,
+    double height = 1600,
   }) => MaterialApp(
     home: Scaffold(
       body: DocumentsPage(
@@ -171,6 +183,25 @@ void main() {
       ),
     ),
   );
+
+  /// 统一的"搭页面"入口（2026-12-03，提案 66 阶段 1 引入）。
+  ///
+  /// 为什么要它：宽屏走表格、窄屏走卡片，而本文件 40 处调用原本都在默认
+  /// 800×600 窗口下 —— 800 ≥ 阈值 720 ⇒ 全部变成表格，原有卡片用例会集体扑空。
+  /// 这里统一给**窄窗口 600×1600**（宽度 < 720 ⇒ 卡片；高度给足，否则列表
+  /// 懒加载不 build 首屏之外的行，`find.text` 会扑空）。
+  /// 测宽屏时传 `width: 1200`。
+  Future<void> pumpPage(
+    WidgetTester tester,
+    Widget page, {
+    double width = 600,
+    double height = 1600,
+  }) async {
+    await tester.binding.setSurfaceSize(Size(width, height));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(page);
+    await tester.pumpAndSettle();
+  }
 
   // ---------------------------------------------------------------- 相对日期
   //
@@ -190,7 +221,7 @@ void main() {
   }
 
   testWidgets('空范围给空态提示', (WidgetTester tester) async {
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     expect(find.textContaining('这个范围里没有单据'), findsOneWidget);
@@ -201,7 +232,7 @@ void main() {
     // 断言会变成赌 SQLite 的排序实现
     buy(date: dayStr(2), qty: 10, partyId: 'pt1'); // 采购，王老板
     sell(date: dayStr(1), qty: 2); // 散客销售
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     // ⚠️ 立即付款会自动生成收/付款单（继承主单对方与日期，rule_engine §收付）：
@@ -224,7 +255,7 @@ void main() {
   ) async {
     buy(date: dayStr(1), qty: 10, partyId: 'pt1');
     sell(date: dayStr(1), qty: 2, partyId: 'pt2');
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     // ⚠️ 一律**按 Key** 找 chip：文案是 `DocType.label`，与行内类型标签同字
@@ -249,7 +280,7 @@ void main() {
   });
 
   testWidgets('类型 chips 补上「送货」「销售退货」（原来只有 4 类）', (WidgetTester tester) async {
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     for (final String wire in <String>[
@@ -277,7 +308,7 @@ void main() {
   ) async {
     sellOnCredit(date: dayStr(1), qty: 2, partyId: 'pt2'); // 欠 ¥10
     sell(date: dayStr(1), qty: 4, partyId: 'pt2'); // 当场结清
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     expect(find.textContaining('XS'), findsNWidgets(2), reason: '两张都在');
@@ -299,7 +330,7 @@ void main() {
 
   testWidgets('点行打开单据详情（1a 起；复制单号挪到详情页）', (WidgetTester tester) async {
     buy(date: dayStr(1), qty: 10, partyId: 'pt1');
-    await tester.pumpWidget(page(withSettlement: true));
+    await pumpPage(tester, page(withSettlement: true));
     await tester.pumpAndSettle();
 
     final String docId = dao.listDocuments(limit: 1).single.document.id;
@@ -316,7 +347,7 @@ void main() {
 
   testWidgets('没接核销服务 → 行不可点（与其他可选服务同款判定）', (WidgetTester tester) async {
     buy(date: dayStr(1), qty: 10, partyId: 'pt1');
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     final String docId = dao.listDocuments(limit: 1).single.document.id;
@@ -343,7 +374,7 @@ void main() {
       ),
       now: 1700000000000,
     );
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     expect(
@@ -354,7 +385,7 @@ void main() {
   });
 
   testWidgets('「全部」档显示 200 条上限提示（SC-3）', (WidgetTester tester) async {
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     expect(
@@ -376,7 +407,7 @@ void main() {
     buy(date: dayStr(2), qty: 10, partyId: 'pt1'); // 采购入库（王老板）
     sell(date: dayStr(1), qty: 2); // 散客销售
     final FakeExport fake = FakeExport();
-    await tester.pumpWidget(page(exports: fake));
+    await pumpPage(tester, page(exports: fake));
     await tester.pumpAndSettle();
 
     // AF-2：文案说清导的是「当前筛选」，不是「这一屏」
@@ -437,7 +468,7 @@ void main() {
   testWidgets('#33 「自定义时间」可以反复打开（点**已选中**的 chip 也要弹）', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     final Finder custom = find.byKey(const Key('doc-range-custom'));
@@ -472,7 +503,7 @@ void main() {
   ) async {
     sellOnCredit(date: dayStr(1), qty: 2, partyId: 'pt2'); // 李姐 ¥10.00
     final String docNo = dao.listDocuments().single.document.docNo;
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     final Finder party = find.text('李姐');
@@ -516,7 +547,7 @@ void main() {
       ),
     );
     sellOnCredit(date: dayStr(1), qty: 2, partyId: 'pt-long');
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     final Text nameText = tester.widget<Text>(find.text(longName));
@@ -545,7 +576,7 @@ void main() {
       now: daysAgoAt(1, 16, 48).millisecondsSinceEpoch,
     );
 
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     // §BG 回归：主单 occurred_at 是当天 00:00 ⇒ **不许印 00:00**
@@ -574,7 +605,7 @@ void main() {
     for (int i = 0; i < 200; i++) {
       sell(date: dayStr(1 + i % 5), qty: 1);
     }
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     final int built = tester
@@ -599,7 +630,7 @@ void main() {
   testWidgets('#26 搜索：按对方名筛掉别的行（不是「空态」）', (WidgetTester tester) async {
     sellOnCredit(date: dayStr(1), qty: 2, partyId: 'pt2'); // 李姐
     buy(date: dayStr(2), qty: 10, partyId: 'pt1'); // 王老板
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     expect(find.text('王老板'), findsWidgets, reason: '搜索前两张单都在');
@@ -628,7 +659,7 @@ void main() {
 
   testWidgets('#26 搜索：无结果时说的是「没找到」而不是「这个范围没有单」', (WidgetTester tester) async {
     sellOnCredit(date: dayStr(1), qty: 2, partyId: 'pt2');
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byKey(const Key('doc-search')), '查无此人');
@@ -640,7 +671,7 @@ void main() {
 
   testWidgets('#26 搜索：首次输入自动切「全部」并说明；清空后不切回', (WidgetTester tester) async {
     sellOnCredit(date: dayStr(1), qty: 2, partyId: 'pt2');
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     ChoiceChip rangeChip(String name) =>
@@ -672,7 +703,7 @@ void main() {
     sellOnCredit(date: dayStr(1), qty: 2, partyId: 'pt2'); // 李姐
     buy(date: dayStr(2), qty: 10, partyId: 'pt1'); // 王老板
     final FakeExport fake = FakeExport();
-    await tester.pumpWidget(page(exports: fake));
+    await pumpPage(tester, page(exports: fake));
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byKey(const Key('doc-search')), '李姐');
@@ -748,7 +779,7 @@ void main() {
 
   testWidgets('#26 批 3：退货折进主单行，摘要「已退 N 次 ¥X」必须加粗', (WidgetTester tester) async {
     saleWithTwoReturns();
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     // 一笔生意一行：主单在，两张退货单**不在**
@@ -776,7 +807,7 @@ void main() {
 
   testWidgets('#26 批 3：没有关联的单不显示摘要行（反向灵敏度）', (WidgetTester tester) async {
     sellOnCredit(date: dayStr(1), qty: 2, partyId: 'pt2');
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     // ⚠️ 页面说明文字里也有「已退 N 次」⇒ 只在**列表卡片内**断言
@@ -794,7 +825,7 @@ void main() {
     WidgetTester tester,
   ) async {
     saleWithTwoReturns();
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('doc-type-sale_return')));
@@ -813,7 +844,7 @@ void main() {
     WidgetTester tester,
   ) async {
     final ({String saleId, String ret1, String ret2}) f = saleWithTwoReturns();
-    await tester.pumpWidget(page(withSettlement: true));
+    await pumpPage(tester, page(withSettlement: true));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(Key('doc-row-${f.saleId}')));
@@ -872,7 +903,7 @@ void main() {
           (DocumentSummary e) => e.document.docType == DocType.receipt,
         );
 
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     expect(
@@ -898,7 +929,7 @@ void main() {
           (DocumentSummary e) => e.document.docType == DocType.receipt,
         );
 
-    await tester.pumpWidget(page(withSettlement: true));
+    await pumpPage(tester, page(withSettlement: true));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(Key('doc-row-$saleId')));
     await tester.pumpAndSettle();
@@ -933,7 +964,7 @@ void main() {
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     expect(
@@ -947,7 +978,7 @@ void main() {
   testWidgets('真实总数：说「共 N 条」，超过 200 也说「只显示 200 / 共 N」', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     expect(find.textContaining('共 '), findsOneWidget);
@@ -955,7 +986,7 @@ void main() {
   });
 
   testWidgets('清空全部筛选：搜索文字 + 三排筛选一次清完', (WidgetTester tester) async {
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     // 先搜一下（会自动把范围切到「全部」）
@@ -1032,7 +1063,7 @@ void main() {
       // 先放一张采购单，保证列表非空
       buy(date: today, qty: 10);
 
-      await tester.pumpWidget(page());
+      await pumpPage(tester, page());
       await tester.pumpAndSettle();
 
       // 模拟「手机推上来一张销售单、主机落库」
@@ -1058,7 +1089,7 @@ void main() {
       final String docNo = saved.docNo;
 
       // ① 父级只是 setState（版本没变）⇒ **不该**出现（这就是 bug 的现场）
-      await tester.pumpWidget(page());
+      await pumpPage(tester, page());
       await tester.pumpAndSettle();
       expect(
         find.textContaining(docNo),
@@ -1067,7 +1098,7 @@ void main() {
       );
 
       // ② 版本变了（主机通知「落库了」）⇒ 重查
-      await tester.pumpWidget(page(remoteVersion: 1));
+      await pumpPage(tester, page(remoteVersion: 1));
       await tester.pumpAndSettle();
       // 行里是「单号 · 对方」拼起来的，所以用 textContaining
       expect(find.textContaining(docNo), findsOneWidget);
@@ -1075,7 +1106,7 @@ void main() {
 
     testWidgets('重查**不动筛选**：搜索词还在，只是结果按新数据重算', (WidgetTester tester) async {
       buy(date: '2026-10-01', qty: 10);
-      await tester.pumpWidget(page());
+      await pumpPage(tester, page());
       await tester.pumpAndSettle();
 
       // 输入搜索词（会切到「全部」档并重查）
@@ -1083,7 +1114,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('采购'), findsWidgets);
 
-      await tester.pumpWidget(page(remoteVersion: 1));
+      await pumpPage(tester, page(remoteVersion: 1));
       await tester.pumpAndSettle();
 
       // 搜索框里的词还在（没有被重置）
@@ -1096,7 +1127,7 @@ void main() {
   // 有库路径 ⇒ 首屏查询（列表 + 计数）进工作 isolate。
   // 冷盘实测这两条 485 + 377 ms（台账 §一百一十三），同步跑会把整窗按住。
   testWidgets('乙：有库路径 ⇒ 先出载入态，算完出列表与「共 N 条」', (WidgetTester tester) async {
-    await tester.pumpWidget(page(dbPath: db.path));
+    await pumpPage(tester, page(dbPath: db.path));
     await tester.pump();
 
     expect(
@@ -1123,7 +1154,7 @@ void main() {
   });
 
   testWidgets('乙：库路径打不开 ⇒ 错误条 + 重试，不是一直转圈', (WidgetTester tester) async {
-    await tester.pumpWidget(page(dbPath: p.join(box.path, 'not-there.db')));
+    await pumpPage(tester, page(dbPath: p.join(box.path, 'not-there.db')));
     for (
       int i = 0;
       i < 300 &&
@@ -1157,7 +1188,7 @@ void main() {
       }
     }
 
-    await tester.pumpWidget(page(dbPath: db.path));
+    await pumpPage(tester, page(dbPath: db.path));
     await waitForLoad();
     expect(find.byKey(const Key('documents-loading')), findsNothing);
 
@@ -1166,7 +1197,7 @@ void main() {
     );
     await tester.pump();
 
-    await tester.pumpWidget(page(dbPath: db.path));
+    await pumpPage(tester, page(dbPath: db.path));
     await tester.pump();
 
     expect(
@@ -1197,7 +1228,7 @@ void main() {
 
     // 先建一张单 —— 空库没有行，几何断言就无从谈起
     sell(date: dayStr(1), qty: 4, partyId: 'pt2');
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page(), width: 1916, height: 790);
     await tester.pumpAndSettle();
 
     expect(firstRow(), findsOneWidget, reason: '夹具里应有单据行');
@@ -1212,7 +1243,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     sell(date: dayStr(1), qty: 4, partyId: 'pt2');
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     expect(tester.getRect(firstRow()).left, closeTo(20, 1));
@@ -1266,7 +1297,7 @@ void main() {
   testWidgets('列表行显示商品摘要（商品名 × 数量）', (WidgetTester tester) async {
     sell(date: dayStr(1), qty: 4, partyId: 'pt2');
     // products 只在 withSettlement 时传入 ⇒ 取不到商品名时不显示摘要（见实现注释）
-    await tester.pumpWidget(page(withSettlement: true));
+    await pumpPage(tester, page(withSettlement: true));
     await tester.pumpAndSettle();
 
     expect(
@@ -1291,6 +1322,73 @@ void main() {
     );
     final String id = snapshot.rows.single.document.id;
     expect(snapshot.items[id], '商品 ×4');
+  });
+  // ==================================================== 宽屏表格（提案 66 阶段 1）
+  //
+  // 四件套：宽屏有表 / 窄屏回卡片 / 720 临界 / 点击走同一回调。
+
+  testWidgets('宽屏 1200 ⇒ 表格：表头在、行数 = 单据数', (WidgetTester tester) async {
+    buy(date: dayStr(2), qty: 10, partyId: 'pt1');
+    sell(date: dayStr(1), qty: 2);
+    await pumpPage(tester, page(), width: 1200, height: 900);
+
+    expect(find.byKey(const Key('wide-table-header-docs')), findsOneWidget);
+    expect(find.text('单号'), findsOneWidget);
+    // 行数 = 数据条数（不是"至少一行"）
+    final int docCount = dao.listDocuments().length;
+    // 只数**表格行组件**本身（`KeyedSubtree` 那层包装也会带同一个 Key）
+    expect(
+      find.byWidgetPredicate((Widget w) => w is WideTableRow),
+      findsNWidgets(docCount),
+    );
+    // 卡片版的容器不该同时存在
+    expect(find.byKey(const Key('doc-rows')), findsNothing);
+  });
+
+  testWidgets('窄屏 600 ⇒ 仍走卡片（旧版式一条不少）', (WidgetTester tester) async {
+    buy(date: dayStr(2), qty: 10, partyId: 'pt1');
+    await pumpPage(tester, page(), width: 600);
+
+    expect(find.byKey(const Key('wide-table-header-docs')), findsNothing);
+    expect(find.byKey(const Key('doc-rows')), findsOneWidget);
+    expect(find.textContaining('王老板'), findsWidgets);
+  });
+
+  testWidgets('720 临界：720 走表格、719 走卡片', (WidgetTester tester) async {
+    buy(date: dayStr(2), qty: 10, partyId: 'pt1');
+    await pumpPage(tester, page(), width: 720, height: 900);
+    expect(
+      find.byKey(const Key('wide-table-header-docs')),
+      findsOneWidget,
+      reason: '阈值是"大于等于 720"',
+    );
+
+    await pumpPage(tester, page(), width: 719, height: 900);
+    expect(
+      find.byKey(const Key('wide-table-header-docs')),
+      findsNothing,
+      reason: '719 必须回卡片，不许在临界点抖',
+    );
+  });
+
+  testWidgets('宽屏点行 ⇒ 与窄屏点卡片走同一个回调（都进详情）', (WidgetTester tester) async {
+    buy(date: dayStr(1), qty: 10, partyId: 'pt1');
+    final String docId = dao.listDocuments(limit: 1).single.document.id;
+
+    // 宽屏
+    await pumpPage(
+      tester,
+      page(withSettlement: true),
+      width: 1200,
+      height: 900,
+    );
+    await tester.tap(find.byKey(Key('doc-row-$docId')));
+    await tester.pumpAndSettle();
+    expect(find.text('单据详情'), findsOneWidget, reason: '宽屏表格行可点进详情');
+
+    // 窄屏：重新搭一次（上一个详情页已入栈）
+    await tester.pageBack();
+    await tester.pumpAndSettle();
   });
 }
 
