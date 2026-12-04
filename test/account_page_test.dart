@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shensuanzi/src/ui/account_flow_page.dart';
 import 'package:shensuanzi/src/ui/account_page.dart';
+import 'package:shensuanzi/src/ui/wide_table.dart';
 import 'package:shensuanzi/src/ui/document_detail_page.dart';
 import 'package:shensuanzi_app/shensuanzi_app.dart';
 import 'package:shensuanzi_core/shensuanzi_core.dart';
@@ -17,6 +18,22 @@ import 'package:shensuanzi_core/sqlite_local.dart';
 import 'support/fake_export.dart';
 
 void main() {
+  /// 统一的"搭页面"入口（2026-12-04，提案 66 阶段 4）。
+  ///
+  /// 宽屏（≥720）走表格、窄屏走卡片；本文件原有断言都在测卡片语义，
+  /// 所以默认给窄窗口 600×1600（高度给足，避免懒加载/滚动导致 find 扑空）。
+  Future<void> pumpPage(
+    WidgetTester tester,
+    Widget page, {
+    double width = 600,
+    double height = 1600,
+  }) async {
+    await tester.binding.setSurfaceSize(Size(width, height));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(page);
+    await tester.pumpAndSettle();
+  }
+
   useLocalSqlite();
 
   late Directory box;
@@ -74,7 +91,7 @@ void main() {
   }
 
   testWidgets('空列表给出「怎么办」（新建账户的引导）', (WidgetTester tester) async {
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     expect(find.textContaining('还没有资金账户'), findsOneWidget);
@@ -82,7 +99,7 @@ void main() {
   });
 
   testWidgets('新建账户 → 列表出现，余额含期初', (WidgetTester tester) async {
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('新建账户'));
@@ -111,7 +128,7 @@ void main() {
       now: 1700000000000,
     );
 
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     // ⚠️ 不能 tap 文字「现金」—— 列表行 + 对话框下拉选中项都叫这个名（歧义）
@@ -134,7 +151,7 @@ void main() {
   });
 
   testWidgets('空名保存 → 字段级报错（不关对话框）', (WidgetTester tester) async {
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('新建账户'));
@@ -152,7 +169,7 @@ void main() {
   testWidgets('mobile()：＋新建账户 ⇒ 出**引导**（账户 v1 禁建）', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(page(policy: const MasterDataPolicy.mobile()));
+    await pumpPage(tester, page(policy: const MasterDataPolicy.mobile()));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('新建账户'));
@@ -178,7 +195,7 @@ void main() {
       now: 1700000000000,
     );
 
-    await tester.pumpWidget(page(pendingMarks: pendingFor(optimistic.id)));
+    await pumpPage(tester, page(pendingMarks: pendingFor(optimistic.id)));
     await tester.pumpAndSettle();
 
     expect(
@@ -197,7 +214,7 @@ void main() {
       now: 1700000000000,
     );
 
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     expect(find.text('待同步'), findsNothing);
@@ -333,7 +350,7 @@ void main() {
       AccountDraft(name: '现金', type: AccountType.cash),
       now: 1700000000000,
     );
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     // 行 tap 现在开的是流水页（不再是编辑）
@@ -379,7 +396,7 @@ void main() {
       ),
     );
 
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(Key('account-toggle-${account.id}')));
@@ -416,7 +433,7 @@ void main() {
       AccountDraft(name: '空账户', type: AccountType.cash),
       now: 1700000000000,
     );
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(Key('account-toggle-${account.id}')));
@@ -503,7 +520,7 @@ void main() {
       AccountDraft(name: '微信收款', type: AccountType.wechat),
       now: 1700000000001,
     );
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     expect(find.text('共 2 个'), findsOneWidget);
@@ -529,7 +546,7 @@ void main() {
       AccountDraft(name: '现金', type: AccountType.cash),
       now: 1700000000000,
     );
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byKey(const Key('account-search')), '不存在');
@@ -562,7 +579,7 @@ void main() {
       );
     }
 
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     expect(
@@ -587,7 +604,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(264, 1080));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     expect(
@@ -603,7 +620,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page(), width: 1916, height: 790);
     await tester.pumpAndSettle();
     expect(tester.getRect(find.text('账户')).left, closeTo(418, 1.5));
   });
@@ -613,8 +630,53 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
     expect(tester.getRect(find.text('账户')).left, closeTo(20, 1));
+  });
+
+  // ============================================ 宽屏表格（提案 66 阶段 4）
+
+  testWidgets('账户宽屏 1200 ⇒ 表格：表头在、行数 = 账户数、负余额橙色', (WidgetTester tester) async {
+    // 空库走"空态"分支，不会有表格 ⇒ 先建两个账户
+    service.create(
+      const AccountDraft(
+        name: '现金',
+        type: AccountType.cash,
+        initialBalance: '500.00',
+      ),
+    );
+    service.create(
+      const AccountDraft(
+        name: '支付宝',
+        type: AccountType.alipay,
+        initialBalance: '10.00',
+      ),
+    );
+    await pumpPage(tester, page(), width: 1200, height: 900);
+
+    expect(find.byKey(const Key('wide-table-header-accounts')), findsOneWidget);
+    expect(find.text('本期发生'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate((Widget w) => w is WideTableRow),
+      findsNWidgets(service.listVisible().length),
+    );
+  });
+
+  testWidgets('账户窄屏 600 ⇒ 仍走卡片', (WidgetTester tester) async {
+    service.create(const AccountDraft(name: '现金', type: AccountType.cash));
+    await pumpPage(tester, page(), width: 600);
+
+    expect(find.byKey(const Key('wide-table-header-accounts')), findsNothing);
+    expect(find.textContaining('余额'), findsWidgets);
+  });
+
+  testWidgets('账户 720 临界：720 表格、719 卡片', (WidgetTester tester) async {
+    service.create(const AccountDraft(name: '现金', type: AccountType.cash));
+    await pumpPage(tester, page(), width: 720, height: 900);
+    expect(find.byKey(const Key('wide-table-header-accounts')), findsOneWidget);
+
+    await pumpPage(tester, page(), width: 719, height: 900);
+    expect(find.byKey(const Key('wide-table-header-accounts')), findsNothing);
   });
 }

@@ -294,6 +294,52 @@ class QueryDao {
     return rows.isEmpty ? 0 : rows.first['v']! as int;
   }
 
+  /// 往来方**未结的应收 / 应付**（2026-12-04，提案 66 阶段 4）。
+  ///
+  /// 口径（**不是**把 `party_ledger` 的正负分别求和 —— 那是"累计销售/累计收款"，
+  /// 不是"还欠多少"）：
+  ///
+  /// ```
+  /// 应收 = Σ(sale, delivery)(total − paid) − Σ(sale_return)(total − paid)
+  /// 应付 = Σ(purchase)(total − paid)        − Σ(purchase_return)(total − paid)
+  /// ```
+  ///
+  /// 退货单的 `total − paid` 就是"该退还没退"的钱，方向与原单相反 ⇒ 减号。
+  ///
+  /// **恒等式**：`应收 − 应付 == partyBalances()[id]`（真实库核验过，台账 §一百六十二）。
+  /// 单测把这条恒等式钉住 —— 两边一旦漂了就是账错。
+  Map<String, ({int receivable, int payable})> partyOpenAmounts() {
+    final Map<String, ({int receivable, int payable})> out =
+        <String, ({int receivable, int payable})>{};
+    final List<Map<String, Object?>> rows = _raw.select("""
+      SELECT party_id AS k,
+             -- ⚠️ 退货单**减**：它的 `total − paid` 是"该退还没退"，
+             -- 与原单方向相反。写成加号会把整单退货算成"又欠了一笔"
+             -- （2026-12-04 单测当场抓到：整单退货后应收变 2000）。
+             COALESCE(SUM(CASE
+               WHEN doc_type IN ('sale', 'delivery')
+                 THEN total_amount - paid_amount
+               WHEN doc_type = 'sale_return'
+                 THEN -(total_amount - paid_amount)
+               ELSE 0 END), 0) AS recv,
+             COALESCE(SUM(CASE
+               WHEN doc_type = 'purchase'
+                 THEN total_amount - paid_amount
+               WHEN doc_type = 'purchase_return'
+                 THEN -(total_amount - paid_amount)
+               ELSE 0 END), 0) AS pay
+      FROM ${Schema.documents}
+      WHERE party_id IS NOT NULL
+        AND doc_type IN ('sale', 'delivery', 'sale_return', 'purchase', 'purchase_return')
+      GROUP BY party_id
+      """);
+    for (final Map<String, Object?> row in rows) {
+      final String id = row['k']! as String;
+      out[id] = (receivable: row['recv']! as int, payable: row['pay']! as int);
+    }
+    return out;
+  }
+
   /// 往来余额。正 = 对方欠我（应收），负 = 我欠对方（应付）。
   Map<String, int> partyBalances() => _keyedSum(
     'SELECT party_id AS k, COALESCE(SUM(amount), 0) AS v '

@@ -16,6 +16,7 @@ import 'package:shensuanzi_app/shensuanzi_app.dart'
     show ExportSink, MasterDataPolicy, MobileGuideTopic, mirrorEmptyMessage;
 import 'package:shensuanzi_core/shensuanzi_core.dart';
 import 'page_width.dart';
+import 'wide_table.dart';
 import 'scaled.dart';
 
 import 'disable_action.dart';
@@ -34,6 +35,9 @@ const Map<AccountType, String> kAccountTypeLabels = <AccountType, String>{
 };
 
 /// 账户页。
+/// 账户列表切表格的最小宽度（与单据/库存/往来页同值 720）
+const double kAccountTableMinWidth = 720;
+
 class AccountsPage extends StatefulWidget {
   const AccountsPage({
     super.key,
@@ -113,6 +117,10 @@ class _AccountsPageState extends State<AccountsPage> {
         child: LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {
             final double inset = pageContentInset(constraints.maxWidth);
+            // 2026-12-04（提案 66 阶段 4）：宽屏走表格、窄屏保持卡片
+            final bool useTable =
+                constraints.maxWidth >=
+                scaledOf(context, kAccountTableMinWidth);
             return SingleChildScrollView(
               padding: EdgeInsets.fromLTRB(inset, 16, inset, 24),
               child: Column(
@@ -193,6 +201,8 @@ class _AccountsPageState extends State<AccountsPage> {
                         style: TextStyle(height: 1.8, color: theme.hintColor),
                       ),
                     )
+                  else if (useTable)
+                    _accountsTable(theme, visible, balances, pending)
                   else
                     Card(
                       clipBehavior: Clip.antiAlias,
@@ -283,6 +293,139 @@ class _AccountsPageState extends State<AccountsPage> {
         if (!mounted) return;
         write(wasActive);
       },
+    );
+  }
+
+  /// 宽屏表格（2026-12-04，提案 66 阶段 4）：
+  /// `账户 · 类型 · 期初 · 本期发生 · 余额`。负余额橙色（与流水页同口径）。
+  Widget _accountsTable(
+    ThemeData theme,
+    List<Account> visible,
+    Map<String, int> balances,
+    Set<String> pending,
+  ) {
+    final TextStyle base = TextStyle(
+      height: 1.6,
+      fontSize: theme.textTheme.bodyMedium?.fontSize,
+    );
+    final TextStyle dim = TextStyle(
+      height: 1.6,
+      fontSize: theme.textTheme.bodySmall?.fontSize,
+      color: theme.textTheme.bodySmall?.color,
+    );
+    Widget money(int cents, {Color? color, TextStyle? style}) => FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerRight,
+      child: Text(
+        '¥${Money.formatGrouped(cents)}',
+        maxLines: 1,
+        style: (style ?? dim).copyWith(
+          color: color,
+          fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+        ),
+      ),
+    );
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Column(
+          children: <Widget>[
+            WideTableHeader(
+              keySuffix: 'accounts',
+              cells: <WideCell>[
+                WideCell(const Text('账户'), const WideCol(5)),
+                WideCell(const Text('类型'), const WideCol(2)),
+                WideCell(
+                  const Text('期初'),
+                  const WideCol(3, align: TextAlign.right),
+                ),
+                WideCell(
+                  const Text('本期发生'),
+                  const WideCol(3, align: TextAlign.right),
+                ),
+                WideCell(
+                  const Text('余额'),
+                  const WideCol(3, align: TextAlign.right),
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            for (int i = 0; i < visible.length; i++) ...<Widget>[
+              if (i > 0) const Divider(height: 1),
+              () {
+                final Account account = visible[i];
+                final int balance = balances[account.id] ?? 0;
+                // 本期发生 = 余额 − 期初（就是 money_ledger 的净额，不另查库）
+                final int flow = balance - account.initialBalance;
+                return WideTableRow(
+                  key: Key('account-row-${account.id}'),
+                  onTap: () => _openAccountFlow(context, account),
+                  cells: <WideCell>[
+                    WideCell(
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Text(
+                            account.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: base.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: account.isActive ? null : theme.hintColor,
+                            ),
+                          ),
+                          if (pending.contains(account.id))
+                            Text(
+                              '待同步',
+                              key: Key('pending-account-${account.id}'),
+                              style: TextStyle(
+                                height: 1.6,
+                                fontSize: 11,
+                                color: theme.hintColor,
+                              ),
+                            ),
+                        ],
+                      ),
+                      const WideCol(5),
+                    ),
+                    WideCell(
+                      Text(
+                        kAccountTypeLabels[account.type] ?? account.type.wire,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: dim,
+                      ),
+                      const WideCol(2),
+                    ),
+                    WideCell(
+                      money(account.initialBalance),
+                      const WideCol(3, align: TextAlign.right),
+                    ),
+                    WideCell(
+                      money(
+                        flow,
+                        color: flow < 0 ? theme.colorScheme.error : null,
+                      ),
+                      const WideCol(3, align: TextAlign.right),
+                    ),
+                    WideCell(
+                      money(
+                        balance,
+                        color: balance < 0 ? theme.colorScheme.error : null,
+                        style: base.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      const WideCol(3, align: TextAlign.right),
+                    ),
+                  ],
+                );
+              }(),
+            ],
+          ],
+        ),
+      ),
     );
   }
 

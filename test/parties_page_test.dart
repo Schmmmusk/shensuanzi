@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shensuanzi/src/ui/party_flow_page.dart';
 import 'package:shensuanzi/src/ui/parties_page.dart';
+import 'package:shensuanzi/src/ui/wide_table.dart';
 import 'package:shensuanzi_app/shensuanzi_app.dart';
 import 'package:shensuanzi_core/shensuanzi_core.dart';
 import 'package:shensuanzi_core/sqlite_local.dart';
@@ -20,6 +21,22 @@ import 'package:shensuanzi_core/sqlite_local.dart';
 import 'support/fake_export.dart';
 
 void main() {
+  /// 统一的"搭页面"入口（2026-12-04，提案 66 阶段 4）。
+  ///
+  /// 宽屏（≥720）走表格、窄屏走卡片；本文件原有断言都在测卡片语义，
+  /// 所以默认给窄窗口 600×1600（高度给足，避免懒加载/滚动导致 find 扑空）。
+  Future<void> pumpPage(
+    WidgetTester tester,
+    Widget page, {
+    double width = 600,
+    double height = 1600,
+  }) async {
+    await tester.binding.setSurfaceSize(Size(width, height));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(page);
+    await tester.pumpAndSettle();
+  }
+
   useLocalSqlite();
 
   late Directory box;
@@ -134,7 +151,7 @@ void main() {
   }
 
   testWidgets('空列表给「怎么办」；新建双角色往来方 → 列表出现「已结清」', (WidgetTester tester) async {
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
     expect(find.textContaining('还没有往来方'), findsOneWidget);
 
@@ -163,7 +180,7 @@ void main() {
     creditSale(paid, 50);
     creditSale(paid, 30); // 乙共欠 80
 
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     // 三态表达（不用负号）
@@ -467,7 +484,7 @@ void main() {
     final Party customer = createCustomer('甲客户');
     creditSale(customer, 100);
 
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     // 编辑走行尾**文字按钮**（行点击是进流水页）—— 2026-10-22 起菜单已删
@@ -494,7 +511,7 @@ void main() {
     creditSale(customer, 100);
 
     final FakeExport fake = FakeExport();
-    await tester.pumpWidget(page(exports: fake));
+    await pumpPage(tester, page(exports: fake));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('export-parties')), findsOneWidget);
@@ -557,7 +574,7 @@ void main() {
     final Party customer = createCustomer('王老板');
     creditSale(customer, 100);
 
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(Key('party-edit-${customer.id}')));
     await tester.pumpAndSettle();
@@ -587,7 +604,7 @@ void main() {
     final Party customer = createCustomer('王老板');
     creditSale(customer, 100);
 
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     // 2026-10-22：`⋮` 菜单已改成行尾文字按钮（§CV·八十三）
@@ -628,7 +645,7 @@ void main() {
   testWidgets('停用**无余额**的往来方：不打扰（不弹确认），并从列表消失', (WidgetTester tester) async {
     final Party idle = createCustomer('没来往的');
 
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
     expect(find.byKey(Key('party-row-${idle.id}')), findsOneWidget);
 
@@ -727,7 +744,7 @@ void main() {
     final Party optimistic = createCustomer('张三');
     final Party confirmed = createCustomer('李四');
 
-    await tester.pumpWidget(page(pendingMarks: pendingForParty(optimistic.id)));
+    await pumpPage(tester, page(pendingMarks: pendingForParty(optimistic.id)));
     await tester.pumpAndSettle();
 
     expect(
@@ -748,7 +765,7 @@ void main() {
   ) async {
     createCustomer('张三');
 
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     expect(find.text('待同步'), findsNothing);
@@ -799,7 +816,7 @@ void main() {
       );
     }
 
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     expect(
@@ -815,7 +832,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(264, 1080));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
 
     expect(
@@ -836,7 +853,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     final FakeExport fake = FakeExport();
-    await tester.pumpWidget(page(exports: fake));
+    await pumpPage(tester, page(exports: fake), width: 1000, height: 700);
     await tester.pumpAndSettle();
 
     final Rect export = tester.getRect(find.byKey(const Key('export-parties')));
@@ -867,7 +884,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page(), width: 1916, height: 790);
     await tester.pumpAndSettle();
 
     expect(
@@ -887,8 +904,42 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(page());
+    await pumpPage(tester, page());
     await tester.pumpAndSettle();
     expect(tester.getRect(find.text('往来方')).left, closeTo(20, 1));
+  });
+
+  // ============================================ 宽屏表格（提案 66 阶段 4）
+
+  testWidgets('往来方宽屏 1200 ⇒ 表格：表头在、行数 = 往来方数', (WidgetTester tester) async {
+    service.ensureParty(name: '李姐', role: PartyRole.customer);
+    await pumpPage(tester, page(), width: 1200, height: 900);
+
+    expect(find.byKey(const Key('wide-table-header-parties')), findsOneWidget);
+    expect(find.text('应收'), findsOneWidget);
+    expect(find.text('应付'), findsOneWidget);
+    expect(find.text('净额'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate((Widget w) => w is WideTableRow),
+      findsNWidgets(service.listVisible().length),
+    );
+    expect(find.byKey(const Key('party-rows')), findsNothing);
+  });
+
+  testWidgets('往来方窄屏 600 ⇒ 仍走卡片', (WidgetTester tester) async {
+    service.ensureParty(name: '李姐', role: PartyRole.customer);
+    await pumpPage(tester, page(), width: 600);
+
+    expect(find.byKey(const Key('wide-table-header-parties')), findsNothing);
+    expect(find.byKey(const Key('party-rows')), findsOneWidget);
+  });
+
+  testWidgets('往来方 720 临界：720 表格、719 卡片', (WidgetTester tester) async {
+    service.ensureParty(name: '李姐', role: PartyRole.customer);
+    await pumpPage(tester, page(), width: 720, height: 900);
+    expect(find.byKey(const Key('wide-table-header-parties')), findsOneWidget);
+
+    await pumpPage(tester, page(), width: 719, height: 900);
+    expect(find.byKey(const Key('wide-table-header-parties')), findsNothing);
   });
 }

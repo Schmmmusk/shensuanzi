@@ -339,6 +339,10 @@ class PartyService {
   /// 全部往来方的余额（正 = 对方欠我，负 = 我欠对方）。
   /// 实现委托 `QueryDao.partyBalances`（从流水算，无余额表）。
   Map<String, int> partyBalances() => QueryDao(_dao.db).partyBalances();
+
+  /// 未结应收/应付（2026-12-04，提案 66 阶段 4）—— 一行转发，口径在 `QueryDao`。
+  Map<String, ({int receivable, int payable})> partyOpenAmounts() =>
+      QueryDao(_dao.db).partyOpenAmounts();
 }
 
 /// 合并两次 `ensureParty` 的结果（[PartyService.createFull] 逐角色调用时用）。
