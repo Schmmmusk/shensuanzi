@@ -59,6 +59,9 @@ class SettingsPage extends StatefulWidget {
     this.onSyncNow,
     this.onRefreshNow,
     this.onConfigSaveFailure,
+    this.dbPath,
+    this.exports,
+    this.onOpenDocument,
     required this.onChanged,
   });
 
@@ -67,6 +70,16 @@ class SettingsPage extends StatefulWidget {
 
   /// 配置的读写入口（改完立即 `save` + 回调宿主）
   final AppConfigStore configStore;
+
+  /// 数据库路径（期末对账用；`null` = 不显示该入口）
+  final String? dbPath;
+
+  /// 导出入口（期末对账 CSV）
+  final ExportSink? exports;
+
+  /// 差异行 → 单据详情
+  final Future<void> Function(BuildContext context, String documentId)?
+  onOpenDocument;
 
   /// 备份目录（宿主从 `DataLocation` 带来；`null` = 不显示该行）
   final String? backupDirectory;
@@ -281,6 +294,9 @@ class _SettingsPageState extends State<SettingsPage> {
                               onChangeBackupLocation:
                                   widget.onChangeBackupLocation,
                               onRefreshNow: widget.onRefreshNow,
+                              dbPath: widget.dbPath,
+                              exports: widget.exports,
+                              onOpenDocument: widget.onOpenDocument,
                             ),
                           ),
                         ),

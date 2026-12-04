@@ -24850,3 +24850,63 @@ core `dart test` **893** 全过（+5 余额提示）。
 | 3 | 单据详情明细 | ✅ |
 | 4 | 账户 + 往来方 | ✅ |
 
+---
+
+### 一百七十一、2026-12-04 **提案 67 落地：期末对账（只读体检）**
+
+> 用户死命令：**绝对只读**（连日志都不许写）、判据归 core、默认「本月至今」、
+> 人话说差多少、导出中文表头 CSV、点差异能跳单据。
+
+#### ① 只读是**机制保证**，不是口头承诺
+
+页面**不碰应用主连接**：`Db.openReadOnly(dbPath)` 单开一条只读连接
+（`PRAGMA query_only = ON`），跑完立刻关。就算 core 哪天手滑写 INSERT，SQLite 也拒。
+
+两层证据：
+
+| 层 | 断言 |
+|---|---|
+| core 测试 | 连跑 3 次对账，库文件 `length` **与逐字节内容**都不变 |
+| 页面测试 | 加载 + 切一次期间（跑两遍），同样比字节 |
+
+#### ② 判据全在 core：`lib/src/reconcile/reconcile_service.dart`
+
+- 四节：库存 / 资金 / 往来 / 核销，各给 `期初 + 本期 = 期末`；
+- 六类扫描：`orphan_ledger`（孤儿流水，四张表）/ `money_mismatch`（收付款单 ↔ 资金流水）/
+  `settlement_mismatch`（`paid_amount` ↔ 核销合计）/ `over_settled`（核销超单额）/
+  `party_mismatch`（台账 ↔ 未结应收−应付）/ `stock_mismatch`（期间切分不闭合）。
+
+**一个设计要点**：`_section` 用 `LEFT JOIN documents` 而不是 `JOIN` ——
+挂不上单据的流水必须留在期末里，否则"期初+本期=期末"永远成立，孤儿行被藏住。
+
+⚠️ **踩坑**：`settlements` 的单据列叫 `receipt_doc_id`（不是 `document_id`），
+按 `document_id` 查直接 prepare 失败。孤儿扫描与四节汇总都要按列名区分。
+
+#### ③ 期间
+
+`ReconcileRange.monthToDate`（**默认**）/ `lastMonth` / `custom`，
+`resolveRange()` 换算成业务日区间（与营收/毛利同一口径）。上月能正确跨年
+（1 月测 → 上一年 12 月）。
+
+#### ④ 页面
+
+`lib/src/ui/reconcile_page.dart`：期间 chips → 结论卡（**大绿勾 + 「账是对得上的」**
+或「发现 N 处差异」）→ 四节卡 → 差异明细（标题 + 「差 ¥X」+ 查看单据）→ 只读口径说明。
+入口：设置 → 数据与备份 → **期末对账**（只有拿得到 `dbPath` 时才显示）。
+
+导出：`ExportTable(label: '期末对账', header: 项目/期初/本期发生/期末/状态)`，
+外加一份带 UTF-8 BOM 的 `reconcileCsvBytes()`（Excel 打开不乱码）。
+
+#### ⑤ 测试（core 7 + 页面 4）
+
+core：干净库全平 / 本月至今起点 / 上月跨年 / 孤儿流水被抓+该节不闭合 /
+`paid_amount` 漂移被抓 / **只读字节不变** / CSV 表头与 BOM。
+页面：默认档是本月至今 / 绿勾与文案 / 差异渲染与跳单据 / 导出中文表头 / 只读再验。
+
+#### ⑥ 门禁
+
+`analyze 0` · root **722** 全过（+4）· core **903** 全过（+7）。
+
+截图：`20261204-期末对账-全平.png`、`20261204-期末对账-有差异.png`
+（差异那张：改了一笔 `paid_amount` ⇒ 同时报 `settlement_mismatch` 与 `party_mismatch`，各说差多少）。
+

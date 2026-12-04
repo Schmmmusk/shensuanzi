@@ -20,6 +20,8 @@ import 'package:flutter/material.dart';
 import 'package:shensuanzi_app/shensuanzi_app.dart';
 import 'package:shensuanzi_core/shensuanzi_core.dart';
 
+import 'reconcile_page.dart';
+
 import 'notice.dart';
 
 /// 设置 · 数据与备份子页。
@@ -36,6 +38,9 @@ class SettingsDataPage extends StatefulWidget {
     this.onMigrateData,
     this.onChangeBackupLocation,
     this.onRefreshNow,
+    this.dbPath,
+    this.exports,
+    this.onOpenDocument,
   });
 
   /// 当前配置（父页持有真相；本页只读 `dataDirectory`）
@@ -44,6 +49,16 @@ class SettingsDataPage extends StatefulWidget {
   final String? backupStatusLine;
   final bool backupNeedsAttention;
   final String? dataPathsNote;
+
+  /// 数据库路径（期末对账要用它单开**只读连接**；`null` = 不显示该入口）
+  final String? dbPath;
+
+  /// 导出入口（期末对账的 CSV）
+  final ExportSink? exports;
+
+  /// 点差异行 → 单据详情
+  final Future<void> Function(BuildContext context, String documentId)?
+  onOpenDocument;
 
   /// 「立即备份」—— 宿主提供（真实备份实现）
   final Future<BackupOutcome> Function()? onBackupNow;
@@ -204,6 +219,39 @@ class _SettingsDataPageState extends State<SettingsDataPage> {
                     // B 方案改口径**：卸载 = 手机侧数据全丢，但账本的权威副本
                     // 在电脑主机上 —— 手机端真正保命的是「还没推给主机的单」，
                     // 所以这个出口带上队列，且**不叫备份**
+                    // 2026-12-04（提案 67）：期末对账入口。
+                    // 放在「数据」区是对的 —— 它是"检查我这台机器的账"，
+                    // 与备份/刷新同一族，不是日常经营操作。
+                    if (widget.dbPath != null) ...<Widget>[
+                      const SizedBox(height: 4),
+                      ListTile(
+                        key: const Key('setting-reconcile'),
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.fact_check_outlined),
+                        title: const Text(
+                          '期末对账',
+                          style: TextStyle(height: 1.6),
+                        ),
+                        subtitle: Text(
+                          '把库存、资金、往来、核销四本账对一遍，'
+                          '看看有没有对不上的地方（只读，不改数据）。',
+                          style: TextStyle(
+                            height: 1.6,
+                            color: theme.textTheme.bodySmall?.color,
+                          ),
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (BuildContext context) => ReconcilePage(
+                              dbPath: widget.dbPath!,
+                              exports: widget.exports,
+                              onOpenDocument: widget.onOpenDocument,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                     if (widget.onExportBackup != null) ...<Widget>[
                       const SizedBox(height: 4),
                       ListTile(

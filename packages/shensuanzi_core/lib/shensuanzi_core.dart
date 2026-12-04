@@ -174,6 +174,7 @@ export 'src/documents/product_backfill.dart';
 export 'src/documents/outstanding.dart'
     show outstandingCentsOf, outstandingAmountSql;
 export 'src/documents/balance_warning.dart';
+export 'src/reconcile/reconcile_service.dart';
 export 'src/documents/quantity_conversion.dart'
     show
         ConversionFailed,

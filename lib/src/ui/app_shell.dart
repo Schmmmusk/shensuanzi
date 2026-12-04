@@ -31,6 +31,7 @@ import 'account_page.dart';
 import 'documents_page.dart';
 import 'help_page.dart';
 import 'read_failure_banner.dart';
+import 'document_detail_page.dart';
 import 'settings_page.dart';
 import 'parties_page.dart';
 import 'purchase_page.dart';
@@ -557,6 +558,24 @@ Widget appShellPage(
       onSyncNow: shell.onSyncNow,
       // #40 余项：手动刷新（手机壳不传 ⇒ 不显示）
       onRefreshNow: onRefreshNow,
+      // 2026-12-04（提案 67）：期末对账 —— 需要库路径（单开只读连接）、
+      // 导出入口，以及"差异行 → 单据详情"的跳转
+      dbPath: shell.databasePath,
+      exports: shell.exports,
+      onOpenDocument: shell.settlements == null
+          ? null
+          : (BuildContext context, String documentId) async {
+              await Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (BuildContext context) => DocumentDetailPage(
+                    documentId: documentId,
+                    settlements: shell.settlements!,
+                    deliveries: shell.deliveries,
+                    products: shell.products,
+                  ),
+                ),
+              );
+            },
     );
   } else if (destination.id == 'help') {
     // AE-6：恢复步骤要带**用户真实的两个文件夹**，否则他照做不下去
