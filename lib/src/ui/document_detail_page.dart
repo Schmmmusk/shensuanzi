@@ -26,6 +26,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'app_colors.dart';
+import 'wide_table.dart';
 import 'package:flutter/services.dart';
 import 'package:shensuanzi_app/shensuanzi_app.dart';
 import 'package:shensuanzi_core/shensuanzi_core.dart';
@@ -78,6 +79,9 @@ String stocktakeDiffText({
       : '盘亏 ${qty(diff.abs())}';
   return '账面 ${qty(book)} → 实盘 $actualText · $diffText';
 }
+
+/// 单据详情·明细切表格的最小宽度（与列表页同值 720）
+const double kDetailTableMinWidth = 720;
 
 class DocumentDetailPage extends StatefulWidget {
   const DocumentDetailPage({
@@ -910,7 +914,188 @@ class _DocumentDetailPageState extends State<DocumentDetailPage> {
     return parts.isEmpty ? null : parts.join('  ·  ');
   }
 
+  /// 明细表（2026-12-04，提案 66 阶段 3）：宽屏走表格、窄屏保持原卡片行。
+  ///
+  /// 列：`商品 · 单位 · 数量 · 单价 · 金额 · 备注`。
+  /// - 备注列**只在真有备注时出现**（盘点原因），否则整列是 `—`，纯占地方；
+  /// - 盘点单不显示单价（`unit_price` 恒 0，显示只会添乱，与窄屏同一判断）。
   Widget _linesTable(ThemeData theme, {required bool showUnitPrice}) {
+    final bool anyRemark = _lines.any(
+      (DocumentLine l) => (l.remark ?? '').trim().isNotEmpty,
+    );
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final bool useTable =
+            constraints.maxWidth >= scaledOf(context, kDetailTableMinWidth);
+        if (useTable) return _linesWideTable(theme, showUnitPrice, anyRemark);
+        return _linesCards(theme, showUnitPrice: showUnitPrice);
+      },
+    );
+  }
+
+  Widget _linesWideTable(ThemeData theme, bool showUnitPrice, bool anyRemark) {
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Column(
+          children: <Widget>[
+            WideTableHeader(
+              keySuffix: 'doc-lines',
+              cells: <WideCell>[
+                WideCell(const Text('商品'), const WideCol(6)),
+                WideCell(const Text('单位'), const WideCol(2)),
+                WideCell(
+                  const Text('数量'),
+                  const WideCol(3, align: TextAlign.right),
+                ),
+                if (showUnitPrice)
+                  WideCell(
+                    const Text('单价'),
+                    const WideCol(3, align: TextAlign.right),
+                  ),
+                WideCell(
+                  const Text('金额'),
+                  const WideCol(3, align: TextAlign.right),
+                ),
+                if (anyRemark) WideCell(const Text('备注'), const WideCol(4)),
+              ],
+            ),
+            const SizedBox(height: 2),
+            for (int i = 0; i < _lines.length; i++) ...<Widget>[
+              if (i > 0) const Divider(height: 1),
+              _lineWideRow(theme, i, showUnitPrice, anyRemark),
+              // 盘点单的「盘前 / 差异」不占列，紧贴该行下面一行小字
+              if (_stockFlow.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(left: 12, bottom: 6),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: _stocktakeDiffLine(theme, i),
+                  ),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _lineWideRow(
+    ThemeData theme,
+    int index,
+    bool showUnitPrice,
+    bool anyRemark,
+  ) {
+    final DocumentLine line = _lines[index];
+    final ({String main, String? base}) parts = _quantityParts(line);
+    final TextStyle base = TextStyle(
+      height: 1.6,
+      fontSize: theme.textTheme.bodyMedium?.fontSize,
+    );
+    final TextStyle dim = TextStyle(
+      height: 1.6,
+      fontSize: theme.textTheme.bodySmall?.fontSize,
+      color: theme.textTheme.bodySmall?.color,
+    );
+    // 数量与单位分列：`main` 形如 `× 60 箱` ⇒ 单位格取「箱」，数量格取 60。
+    // 没切单位时 `main` = `× 36 瓶`，同样拆出「瓶」。
+    final String unitText = line.entryUnit ?? _productUnit(line) ?? '';
+    final int qtyValue = line.entryQuantity ?? line.quantity;
+
+    return WideTableRow(
+      key: Key('doc-line-row-$index'),
+      cells: <WideCell>[
+        WideCell(
+          Text(
+            _productLabel(line),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: base,
+          ),
+          const WideCol(6),
+        ),
+        WideCell(
+          Text(
+            unitText,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: dim,
+          ),
+          const WideCol(2),
+        ),
+        WideCell(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                '$qtyValue',
+                maxLines: 1,
+                style: base.copyWith(
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const <FontFeature>[
+                    FontFeature.tabularFigures(),
+                  ],
+                ),
+              ),
+              if (parts.base != null)
+                Text(
+                  parts.base!,
+                  maxLines: 1,
+                  style: TextStyle(
+                    height: 1.5,
+                    fontSize: 11,
+                    color: theme.textTheme.bodySmall?.color,
+                  ),
+                ),
+            ],
+          ),
+          const WideCol(3, align: TextAlign.right),
+        ),
+        if (showUnitPrice)
+          WideCell(
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Text(
+                '¥${Money.format(line.unitPrice)}',
+                maxLines: 1,
+                style: dim,
+              ),
+            ),
+            const WideCol(3, align: TextAlign.right),
+          ),
+        WideCell(
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: Text(
+              '¥${Money.formatGrouped(line.amount)}',
+              maxLines: 1,
+              style: base.copyWith(
+                fontWeight: FontWeight.w600,
+                fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          const WideCol(3, align: TextAlign.right),
+        ),
+        if (anyRemark)
+          WideCell(
+            Text(
+              (line.remark ?? '').trim().isEmpty ? '—' : line.remark!.trim(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: dim,
+            ),
+            const WideCol(4),
+          ),
+      ],
+    );
+  }
+
+  Widget _linesCards(ThemeData theme, {required bool showUnitPrice}) {
     return Card(
       clipBehavior: Clip.antiAlias,
       child: Column(

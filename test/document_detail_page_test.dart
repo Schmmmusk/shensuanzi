@@ -11,11 +11,28 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shensuanzi/src/ui/document_detail_page.dart';
+import 'package:shensuanzi/src/ui/wide_table.dart';
 import 'package:shensuanzi_app/shensuanzi_app.dart';
 import 'package:shensuanzi_core/shensuanzi_core.dart';
 import 'package:shensuanzi_core/sqlite_local.dart';
 
 void main() {
+  /// 统一的"搭页面"入口（2026-12-04，提案 66 阶段 3）。
+  ///
+  /// 宽屏（≥720）明细走表格、窄屏走原卡片行；本文件原有用例都在测卡片语义，
+  /// 所以默认给窄窗口 600×1600（高度给足，避免懒加载/滚动导致 find 扑空）。
+  Future<void> pumpPage(
+    WidgetTester tester,
+    Widget page, {
+    double width = 600,
+    double height = 1600,
+  }) async {
+    await tester.binding.setSurfaceSize(Size(width, height));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(page);
+    await tester.pumpAndSettle();
+  }
+
   useLocalSqlite();
 
   late Directory box;
@@ -226,7 +243,7 @@ void main() {
     WidgetTester tester,
   ) async {
     final Document doc = sellOnCredit();
-    await tester.pumpWidget(page(doc.id));
+    await pumpPage(tester, page(doc.id));
     await tester.pumpAndSettle();
 
     expect(find.text(doc.docNo), findsOneWidget);
@@ -275,7 +292,7 @@ void main() {
       <Object?>[doc.id, businessDayOf(0)],
     );
 
-    await tester.pumpWidget(page(doc.id));
+    await pumpPage(tester, page(doc.id));
     await tester.pumpAndSettle();
 
     expect(find.text('多收'), findsOneWidget, reason: '3a：负数要读作「多收」');
@@ -284,7 +301,7 @@ void main() {
 
   testWidgets('对话框：预填未收额；超收 → 内联告知、不弹第二个窗、按未收额落库', (WidgetTester tester) async {
     final Document doc = sellOnCredit();
-    await tester.pumpWidget(page(doc.id));
+    await pumpPage(tester, page(doc.id));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('settle-button')));
@@ -324,7 +341,7 @@ void main() {
 
   testWidgets('全额收款 → SnackBar + 状态变已结清 + 按钮消失', (WidgetTester tester) async {
     final Document doc = sellOnCredit();
-    await tester.pumpWidget(page(doc.id));
+    await pumpPage(tester, page(doc.id));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('settle-button')));
@@ -345,7 +362,7 @@ void main() {
 
   testWidgets('部分收款 → 按钮变剩余额 + 说「还欠」', (WidgetTester tester) async {
     final Document doc = sellOnCredit();
-    await tester.pumpWidget(page(doc.id));
+    await pumpPage(tester, page(doc.id));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('settle-button')));
@@ -369,7 +386,7 @@ void main() {
       now: 1700000000001,
     );
 
-    await tester.pumpWidget(page(saved.docId));
+    await pumpPage(tester, page(saved.docId));
     await tester.pumpAndSettle();
 
     expect(find.text('这笔钱核销到了'), findsOneWidget);
@@ -487,7 +504,7 @@ void main() {
 
   testWidgets('已预付的送货单全拒收，显示实际尚欠退款', (tester) async {
     final delivery = rejectedDelivery(prepaid: 400);
-    await tester.pumpWidget(page(delivery));
+    await pumpPage(tester, page(delivery));
     await tester.pumpAndSettle();
     expect(find.text('还欠客户退款'), findsOneWidget);
     expect(find.text('¥4.00'), findsWidgets);
@@ -497,7 +514,7 @@ void main() {
     WidgetTester tester,
   ) async {
     final ({String saleId, String retId}) fixture = partialReturn();
-    await tester.pumpWidget(page(fixture.saleId));
+    await pumpPage(tester, page(fixture.saleId));
     await tester.pumpAndSettle();
 
     // 金额卡把冲减额摆出来 —— 直接回答「60 的单怎么收 40 就结清了」
@@ -521,7 +538,7 @@ void main() {
 
   testWidgets('赊销退货只冲减欠款，退货单无现金退款入口', (tester) async {
     final fixture = partialReturn();
-    await tester.pumpWidget(page(fixture.retId));
+    await pumpPage(tester, page(fixture.retId));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('refund-button')), findsNothing);
     expect(find.textContaining('当前没有可退的现金'), findsOneWidget);
@@ -532,7 +549,7 @@ void main() {
     // 挂账退货（`partialReturn` 造的 `th-1` 没有立即退款）⇒ 该退 ¥4.00 还没退。
     // 从前这里只有一句「退货单不用收付款」，客户的钱没有出口。
     final ({String saleId, String retId}) fixture = partialReturn(paid: true);
-    await tester.pumpWidget(page(fixture.retId));
+    await pumpPage(tester, page(fixture.retId));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('refund-button')), findsOneWidget);
@@ -555,7 +572,7 @@ void main() {
 
   testWidgets('没退过货的单不显示「退货记录」区块', (WidgetTester tester) async {
     final Document doc = sellOnCredit();
-    await tester.pumpWidget(page(doc.id));
+    await pumpPage(tester, page(doc.id));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('退货记录'), findsNothing, reason: '没退过就别多一块空白');
@@ -565,7 +582,7 @@ void main() {
   testWidgets('拒收的送货单：只说「已作废」，**不再**冒出「已签收」', (WidgetTester tester) async {
     // 真机截图 bug：同一屏上同时出现「已作废（客户拒收）」+「已签收」。
     // 根因是 `_actionRow` 的 else 分支把 cancelled 也当成「已签收」。
-    await tester.pumpWidget(page(rejectedDelivery()));
+    await pumpPage(tester, page(rejectedDelivery()));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('已作废'), findsWidgets);
@@ -582,7 +599,7 @@ void main() {
   });
 
   testWidgets('单据不存在 → 说清「可能已经被删掉」', (WidgetTester tester) async {
-    await tester.pumpWidget(page('没有这张单'));
+    await pumpPage(tester, page('没有这张单'));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('找不到这张单'), findsOneWidget);
@@ -622,7 +639,7 @@ void main() {
       now: 1700000000000,
     );
 
-    await tester.pumpWidget(page(sale.id));
+    await pumpPage(tester, page(sale.id));
     await tester.pumpAndSettle();
     expect(
       find.byKey(const Key('detail-back-to-origin')),
@@ -768,7 +785,7 @@ void main() {
     // ⛔ 算术照旧可为负 —— 本测试**故意**钉住它不被动过（第二步才裁口径）
     expect(settlements.unsettledCentsOf(sale.id), -1000, reason: '算术不动');
 
-    await tester.pumpWidget(page(sale.id));
+    await pumpPage(tester, page(sale.id));
     await tester.pumpAndSettle();
 
     // F3（D1 甲，2026-10-25 用户裁定）：「商品全退了，但钱没退，
@@ -790,7 +807,7 @@ void main() {
       amountCents: 1000,
       now: 1700000000000,
     );
-    await tester.pumpWidget(page(sale.id));
+    await pumpPage(tester, page(sale.id));
     await tester.pumpAndSettle();
 
     expect(find.text('已全部退清'), findsOneWidget, reason: '钱退完了才算「退清」');
@@ -808,7 +825,7 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
     final Document doc = sellOnCredit();
-    await tester.pumpWidget(page(doc.id));
+    await pumpPage(tester, page(doc.id));
     await tester.pumpAndSettle();
 
     expect(
@@ -829,7 +846,7 @@ void main() {
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
-    await tester.pumpWidget(page(doc.id));
+    await pumpPage(tester, page(doc.id));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('settle-button')));
     await tester.pumpAndSettle();
@@ -872,7 +889,7 @@ void main() {
       now: 1700000000000,
     );
 
-    await tester.pumpWidget(page(sale.id));
+    await pumpPage(tester, page(sale.id));
     await tester.pumpAndSettle();
 
     expect(
@@ -958,7 +975,7 @@ void main() {
       ),
     ]);
 
-    await tester.pumpWidget(page(doc.id));
+    await pumpPage(tester, page(doc.id));
     await tester.pumpAndSettle();
 
     expect(
@@ -1009,7 +1026,7 @@ void main() {
       now: 1700000000000,
     );
 
-    await tester.pumpWidget(page(sale.id));
+    await pumpPage(tester, page(sale.id));
     await tester.pumpAndSettle();
 
     final double linesY = tester.getTopLeft(find.text('明细')).dy;
@@ -1025,7 +1042,7 @@ void main() {
   //（加枚举要迁移 + 改同步协议，为一句文案不值得）。
   testWidgets('F9：未结清的已确认单写「已确认 · 未结清」', (WidgetTester tester) async {
     final Document sale = sellOnCredit(); // ¥10.00 全赊 ⇒ 未收 ¥10.00
-    await tester.pumpWidget(page(sale.id));
+    await pumpPage(tester, page(sale.id));
     await tester.pumpAndSettle();
 
     expect(
@@ -1045,10 +1062,118 @@ void main() {
       now: 1700000000000,
     );
 
-    await tester.pumpWidget(page(sale.id));
+    await pumpPage(tester, page(sale.id));
     await tester.pumpAndSettle();
 
     expect(find.text('已结清'), findsOneWidget);
     expect(find.textContaining('未结清'), findsNothing);
+  });
+
+  // ============================================ 宽屏明细表格（提案 66 阶段 3）
+  //
+  // 四件套：宽屏有表 / 窄屏回卡片 / 720 临界 / 盘点单无单价列。
+
+  testWidgets('明细宽屏 1200 ⇒ 表格：表头在、行数 = 明细数', (WidgetTester tester) async {
+    final Document doc = sellOnCredit();
+    await pumpPage(tester, page(doc.id), width: 1200, height: 900);
+
+    expect(
+      find.byKey(const Key('wide-table-header-doc-lines')),
+      findsOneWidget,
+    );
+    expect(find.text('单价'), findsOneWidget, reason: '销售单有单价列');
+    expect(
+      find.byWidgetPredicate((Widget w) => w is WideTableRow),
+      findsNWidgets(
+        db.raw.select(
+              'SELECT COUNT(*) c FROM document_lines WHERE document_id = ?',
+              <Object?>[doc.id],
+            ).first['c']!
+            as int,
+      ),
+    );
+    // 口径不变：商品名与金额都还在
+    expect(find.textContaining('矿泉水'), findsWidgets);
+    expect(find.textContaining('¥10.00'), findsWidgets);
+  });
+
+  testWidgets('明细窄屏 600 ⇒ 仍是原来的卡片行（× 数量 + 录入原文）', (WidgetTester tester) async {
+    final Document doc = sellOnCredit();
+    await pumpPage(tester, page(doc.id), width: 600);
+
+    expect(find.byKey(const Key('wide-table-header-doc-lines')), findsNothing);
+    expect(find.textContaining('× 2'), findsWidgets, reason: '窄屏照旧说 × 数量');
+  });
+
+  // 阈值按**内容宽**判定（与其他页同一判据 `scaledOf(720)`），而详情页内容还
+  // 有页面内边距 ⇒ 窗口宽 ≥ 760 左右才真正跨过 720。这里钉住**两侧各一个点**，
+  // 而不是钉窗口的 720/719（那会与实现判据错位）。
+  testWidgets('明细临界：窗口 800 走表格、720 回卡片', (WidgetTester tester) async {
+    final Document doc = sellOnCredit();
+
+    await pumpPage(tester, page(doc.id), width: 800, height: 900);
+    expect(
+      find.byKey(const Key('wide-table-header-doc-lines')),
+      findsOneWidget,
+    );
+
+    await pumpPage(tester, page(doc.id), width: 720, height: 900);
+    expect(
+      find.byKey(const Key('wide-table-header-doc-lines')),
+      findsNothing,
+      reason: '720 窗口减去页面内边距后内容宽不足 720 ⇒ 回卡片，不许半宽表格',
+    );
+  });
+
+  testWidgets('盘点明细：有增减原因时出现「备注」列并显示原因', (WidgetTester tester) async {
+    StocktakeService(engine: RuleEngine(db), queries: QueryDao(db)).create(
+      const StocktakeDraft(
+        lines: <StocktakeLineDraft>[
+          StocktakeLineDraft(
+            productId: 'p1',
+            productName: '矿泉水',
+            quantity: '8',
+            remark: '破损 2 瓶',
+          ),
+        ],
+      ),
+      now: 1700000000000,
+    );
+    final Document doc = dao.listDocuments().first.document;
+    await pumpPage(tester, page(doc.id), width: 1200, height: 900);
+
+    expect(find.text('备注'), findsOneWidget, reason: '有原因才加这一列');
+    expect(find.textContaining('破损 2 瓶'), findsOneWidget);
+  });
+
+  testWidgets('盘点单明细：宽屏也没有单价列（unit_price 恒 0）', (WidgetTester tester) async {
+    StocktakeService(engine: RuleEngine(db), queries: QueryDao(db)).create(
+      const StocktakeDraft(
+        lines: <StocktakeLineDraft>[
+          StocktakeLineDraft(
+            productId: 'p1',
+            productName: '矿泉水',
+            quantity: '8',
+          ),
+        ],
+      ),
+      now: 1700000000000,
+    );
+    final Document doc = dao.listDocuments().first.document;
+    await pumpPage(tester, page(doc.id), width: 1200, height: 900);
+
+    expect(
+      find.byKey(const Key('wide-table-header-doc-lines')),
+      findsOneWidget,
+    );
+    expect(find.text('单价'), findsNothing, reason: '盘点单不显示单价，与窄屏同一判断');
+    // 「金额」在页面顶部金额卡里也有一个 ⇒ 只断言表头里那一个存在
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('wide-table-header-doc-lines')),
+        matching: find.text('金额'),
+      ),
+      findsOneWidget,
+    );
   });
 }
