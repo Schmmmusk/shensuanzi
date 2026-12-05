@@ -46,6 +46,8 @@ class AppConfig {
     this.backupDirectory,
     this.shopName,
     this.monthComparePercent = false,
+    this.showCostEstimate = true,
+    this.costEstimateDays = 30,
   });
 
   /// `null` = 还没选过（→ 走向导）
@@ -70,6 +72,13 @@ class AppConfig {
   /// 想看百分数的人在设置里切。
   final bool monthComparePercent;
 
+  /// 是否在商品页/采购页展示「进价参考值」（提案 65，2026-12-04）。
+  /// 默认开 —— 关掉后未填进价的商品显示「未填」，不显示估计值。
+  final bool showCostEstimate;
+
+  /// 进价参考窗口（业务日，默认 30 天；用户可在「界面」里改）
+  final int costEstimateDays;
+
   AppConfig copyWith({
     String? dataDirectory,
     UiScale? uiScale,
@@ -77,6 +86,8 @@ class AppConfig {
     bool clearShopName = false,
     String? backupDirectory,
     bool? monthComparePercent,
+    bool? showCostEstimate,
+    int? costEstimateDays,
   }) => AppConfig(
     dataDirectory: dataDirectory ?? this.dataDirectory,
     uiScale: uiScale ?? this.uiScale,
@@ -86,6 +97,8 @@ class AppConfig {
     // 上面三行的 this. 都是「不传就保留原值」—— 统一保留，删一处反而不一致
     shopName: clearShopName ? null : (shopName ?? this.shopName),
     monthComparePercent: monthComparePercent ?? this.monthComparePercent,
+    showCostEstimate: showCostEstimate ?? this.showCostEstimate,
+    costEstimateDays: costEstimateDays ?? this.costEstimateDays,
   );
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -94,6 +107,9 @@ class AppConfig {
     if (backupDirectory != null) 'backup_directory': backupDirectory,
     'shop_name': shopName,
     if (monthComparePercent) 'month_compare_percent': true,
+    // 进价参考值（2026-12-04）：只在**偏离默认**时写盘，减少无谓 diff
+    if (!showCostEstimate) 'show_cost_estimate': false,
+    if (costEstimateDays != 30) 'cost_estimate_days': costEstimateDays,
   };
 
   /// **容错解析**：任何字段不认识 / 类型不对 → 退回默认值，不抛。
@@ -110,6 +126,12 @@ class AppConfig {
       shopName: (shop is String && shop.trim().isNotEmpty) ? shop : null,
       // 只认 `true`；缺省 / 类型不对一律按默认（倍数）
       monthComparePercent: json['month_compare_percent'] == true,
+      // 只认明确的 `false`（缺省 = 开）；天数只认 1–365 的整数
+      showCostEstimate: json['show_cost_estimate'] != false,
+      costEstimateDays: switch (json['cost_estimate_days']) {
+        final int d when d >= 1 && d <= 365 => d,
+        _ => 30,
+      },
     );
   }
 

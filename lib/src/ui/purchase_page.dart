@@ -73,7 +73,15 @@ class PurchasePage extends StatefulWidget {
     required this.masterDataSink,
     this.mobileShell = false,
     this.drafts,
+    this.showCostEstimate = true,
+    this.costEstimateDays = 30,
   });
+
+  /// 是否给「参考价」提示（提案 65；关掉 = 完全不提示）
+  final bool showCostEstimate;
+
+  /// 参考值窗口（业务日，默认 30 天）
+  final int costEstimateDays;
 
   /// 开单页**查询**用（选择器 / 库存快照 —— 读）。
   final PurchaseService service;
@@ -169,6 +177,10 @@ class _PurchasePageState extends State<PurchasePage> {
   /// 自动补全的候选池（进页取一次；见 `initState`）
   List<Product> _products = const <Product>[];
 
+  /// 进价**参考值**（`productId -> 分`；2026-12-04 提案 65）。
+  /// 只用于「参考价 ¥X [填入]」这句提示，**绝不预填进单价框**。
+  Map<String, int> _estimates = const <String, int>{};
+
   // ---- 表单状态 ----
   String? _partyId;
   String? _partyName;
@@ -219,6 +231,16 @@ class _PurchasePageState extends State<PurchasePage> {
   void initState() {
     super.initState();
     _accounts = widget.service.activeAccounts();
+    if (widget.showCostEstimate) {
+      try {
+        _estimates = widget.service.costEstimates(
+          days: widget.costEstimateDays,
+        );
+      } catch (_) {
+        // 拿不到参考值不影响开单（它只是"看一眼"）
+        _estimates = const <String, int>{};
+      }
+    }
     try {
       _balances = widget.service.accountBalances();
     } catch (_) {
@@ -785,7 +807,11 @@ class _PurchasePageState extends State<PurchasePage> {
     }
     // 与对话框选择**完全同款**的绑定与预填
     row.attachProduct(picked);
-    row.unitPrice.text = Money.format(picked.costPrice);
+    // 2026-12-04（提案 65）：**不预填 0.00** —— 未填进价的商品会变成"单价 0"，
+    // 用户以为软件替他填好了。没进价就留空，另给「参考价」提示让他自己决定。
+    if (picked.costPrice > 0) {
+      row.unitPrice.text = Money.format(picked.costPrice);
+    }
     setState(_refreshErrors);
     if (mounted) FocusScope.of(context).nextFocus();
   }
@@ -859,7 +885,11 @@ class _PurchasePageState extends State<PurchasePage> {
     // 不是「是否预填过」—— 把它当预填守卫用**正是 #25 的病根**（§CV·二四·一 / §CV·二五）。
     // 与「切单位」（§BG 方案 A）判据**不同**：那里换的是**同一商品**的价格单位，
     // 手改过的价仍是用户的意愿 ⇒ 「未被手改才跟随」；这里换的是**不同商品** ⇒ 总覆盖。
-    row.unitPrice.text = Money.format(picked.costPrice);
+    // 2026-12-04（提案 65）：**不预填 0.00** —— 未填进价的商品会变成"单价 0"，
+    // 用户以为软件替他填好了。没进价就留空，另给「参考价」提示让他自己决定。
+    if (picked.costPrice > 0) {
+      row.unitPrice.text = Money.format(picked.costPrice);
+    }
     setState(_refreshErrors);
   }
 
@@ -1203,41 +1233,99 @@ class _PurchasePageState extends State<PurchasePage> {
         ? () => _removeRow(i)
         : null;
 
-    if (useTable) {
-      return LineTableRow(
-        key: ValueKey<int>(i),
-        keyPrefix: 'purchase',
-        row: _rows[i],
-        index: i,
-        errors: errors,
-        enabled: !_saving,
-        allowTypedName: widget.sink.canCreateProducts,
-        forPurchase: true,
-        // 采购不显示库存提示（入库前后库存都会变，快照只会误导）
-        showStockHint: false,
-        products: _products,
-        onPickedProduct: (Product p, {required String typedBefore}) =>
-            _pickCandidate(_rows[i], p, typedBefore: typedBefore),
-        onCreateRequested: onCreate,
-        onPickProduct: () => _pickProduct(i),
-        onChanged: () => setState(_refreshErrors),
-        onRemove: onRemove,
-      );
+    final Widget rowWidget = useTable
+        ? LineTableRow(
+            key: ValueKey<int>(i),
+            keyPrefix: 'purchase',
+            row: _rows[i],
+            index: i,
+            errors: errors,
+            enabled: !_saving,
+            allowTypedName: widget.sink.canCreateProducts,
+            forPurchase: true,
+            // 采购不显示库存提示（入库前后库存都会变，快照只会误导）
+            showStockHint: false,
+            products: _products,
+            onPickedProduct: (Product p, {required String typedBefore}) =>
+                _pickCandidate(_rows[i], p, typedBefore: typedBefore),
+            onCreateRequested: onCreate,
+            onPickProduct: () => _pickProduct(i),
+            onChanged: () => setState(_refreshErrors),
+            onRemove: onRemove,
+          )
+        : _LineCard(
+            key: ValueKey<int>(i),
+            row: _rows[i],
+            index: i,
+            errors: raw,
+            enabled: !_saving,
+            products: _products,
+            onPickedProduct: (Product p, {required String typedBefore}) =>
+                _pickCandidate(_rows[i], p, typedBefore: typedBefore),
+            onCreateRequested: onCreate,
+            allowTypedName: widget.sink.canCreateProducts,
+            onPickProduct: () => _pickProduct(i),
+            onChanged: () => setState(_refreshErrors),
+            onRemove: onRemove,
+          );
+    // 「参考价」提示（2026-12-04 提案 65）：**只在三个条件同时成立时出现** ——
+    // ① 开关开；② 该行商品档案里没填进价；③ 窗口内有参考值。
+    // 单价框**不预填**，用户点「填入」才写进去；手填的值不拦不改。
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        rowWidget,
+        if (_costHintFor(i) case final Widget hint) hint,
+      ],
+    );
+  }
+
+  /// 该行要不要给「参考价」提示；不要就是 `null`。
+  Widget? _costHintFor(int i) {
+    if (!widget.showCostEstimate) return null;
+    final _RowCtl row = _rows[i];
+    // ⚠️ 不能只看 `row.product`：选完商品后那条模型会被刷新（实测 `product` 为 null），
+    // 所以**按名称回查**已加载的商品表 —— 与页面其它地方同一套判定。
+    Product? product = row.product;
+    if (product == null) {
+      final String typed = row.name.text.trim();
+      for (final Product p in _products) {
+        if (p.name.trim() == typed) {
+          product = p;
+          break;
+        }
+      }
     }
-    return _LineCard(
-      key: ValueKey<int>(i),
-      row: _rows[i],
-      index: i,
-      errors: raw,
-      enabled: !_saving,
-      products: _products,
-      onPickedProduct: (Product p, {required String typedBefore}) =>
-          _pickCandidate(_rows[i], p, typedBefore: typedBefore),
-      onCreateRequested: onCreate,
-      allowTypedName: widget.sink.canCreateProducts,
-      onPickProduct: () => _pickProduct(i),
-      onChanged: () => setState(_refreshErrors),
-      onRemove: onRemove,
+    if (product == null) return null;
+    if (product.costPrice > 0) return null; // 档案里有进价，不用参考
+    final int? estimate = _estimates[product.id];
+    if (estimate == null) return null;
+    if (row.unitPrice.text.trim().isNotEmpty) return null; // 用户已经填了，不打扰
+    return Padding(
+      padding: const EdgeInsets.only(left: 12, right: 12, bottom: 6),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(
+              '参考价 ≈ ¥${Money.format(estimate)}'
+              '（最近 ${widget.costEstimateDays} 天进价，仅供参考）',
+              style: TextStyle(
+                height: 1.5,
+                fontSize: 12,
+                color: Theme.of(context).textTheme.bodySmall?.color,
+              ),
+            ),
+          ),
+          TextButton(
+            key: Key('purchase-cost-fill-$i'),
+            onPressed: () => setState(() {
+              row.unitPrice.text = Money.format(estimate);
+              _refreshErrors();
+            }),
+            child: const Text('填入'),
+          ),
+        ],
+      ),
     );
   }
 

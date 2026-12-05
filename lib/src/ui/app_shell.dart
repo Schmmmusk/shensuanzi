@@ -402,6 +402,9 @@ Widget appShellPage(
     // 商品是核心闭环的第一块 —— 已实现，不再是占位页
     page = ProductsPage(
       remoteVersion: remoteVersion,
+      // 2026-12-04（提案 65）：进价参考值只影响显示
+      showCostEstimate: shell.configStore.load().showCostEstimate,
+      costEstimateDays: shell.configStore.load().costEstimateDays,
       // 只读（低权限 / 本机账本打不开）⇒ 商品页三个写入口一并关掉
       canWrite: shell.readOnlyReason == null,
       service: shell.products,

@@ -294,6 +294,72 @@ class QueryDao {
     return rows.isEmpty ? 0 : rows.first['v']! as int;
   }
 
+  /// **区间内有没有"零成本出库"**（2026-12-05）。
+  ///
+  /// 为什么要有它：毛利卡上那句「部分商品未录入成本，毛利偏高」**不能无条件显示**
+  /// —— 大多数店成本是齐的，天天顶一句提示等于噪音。判据是：
+  /// 这段时间里**真的发生了**出库成本为 0 的销售/送货行。
+  ///
+  /// 口径：
+  /// - `doc_type IN ('sale','delivery')` —— 只有它们结转成本（与 `dailyGrossMargin` 一致）；
+  /// - `quantity < 0` —— 出库行；
+  /// - `total_cost = 0` —— 账上没货可摊 ⇒ 这一行按 0 成本记，毛利被算高。
+  ({bool any, int rows}) countZeroCostOutbound({
+    required int fromDay,
+    required int toDay,
+  }) {
+    final Map<String, Object?> row = _raw
+        .select(
+          """
+      SELECT COUNT(*) AS n FROM ${Schema.stockLedger} l
+      JOIN ${Schema.documents} d ON d.id = l.document_id
+      WHERE d.doc_type IN ('sale', 'delivery')
+        AND d.business_day BETWEEN ? AND ?
+        AND l.quantity < 0
+        AND l.total_cost = 0
+      """,
+          <Object?>[fromDay, toDay],
+        )
+        .first;
+    final int n = row['n']! as int;
+    return (any: n > 0, rows: n);
+  }
+
+  /// **进价参考值**（2026-12-04，提案 65）：按期间的采购单算加权平均单价。
+  ///
+  /// 口径：
+  /// - 只取 `doc_type = 'purchase'`（**不含采购退货** —— 退货不是"这批多少钱"的信号，
+  ///   它是"这批退回去了"，混进去会把参考价压低）；
+  /// - `round_half_up(Σamount / Σquantity)`；分母 ≤ 0 ⇒ **不出现这个 key**
+  ///   （调用方按"没有参考值"处理，不许当成 0）；
+  /// - **纯查询**：不写 `products.cost_price`、不写流水。它只是"看一眼"。
+  ///
+  /// 期间是**业务日**（与营收/毛利同一口径）；调用方一般传最近 30 天。
+  Map<String, int> costEstimatesBetween({
+    required int startDay,
+    required int endDay,
+  }) {
+    final List<Map<String, Object?>> rows = _raw.select(
+      '''
+      SELECT l.product_id AS k,
+             COALESCE(SUM(l.amount), 0) AS amount,
+             COALESCE(SUM(l.quantity), 0) AS qty
+      FROM ${Schema.documentLines} l
+      JOIN ${Schema.documents} d ON d.id = l.document_id
+      WHERE d.doc_type = 'purchase' AND d.business_day BETWEEN ? AND ?
+      GROUP BY l.product_id
+      HAVING qty > 0
+      ''',
+      <Object?>[startDay, endDay],
+    );
+    return <String, int>{
+      for (final Map<String, Object?> r in rows)
+        r['k']! as String:
+            ((r['amount']! as int) * 2 + (r['qty']! as int)) ~/
+            (2 * (r['qty']! as int)),
+    };
+  }
+
   /// 往来方**未结的应收 / 应付**（2026-12-04，提案 66 阶段 4）。
   ///
   /// 口径（**不是**把 `party_ledger` 的正负分别求和 —— 那是"累计销售/累计收款"，

@@ -123,6 +123,16 @@ class PurchaseService {
   ///
   /// 只给 UI 做「余额不足提示」用 —— 判定与文案在 `balance_warning.dart`
   /// （纯函数，可单测）。**不参与任何保存逻辑**：透支照样能出单（用户裁定）。
+  /// 进价**参考值**（提案 65）：最近 [days] 个业务日的采购加权均价。
+  /// 只读、不回写档案；采购页用它给一句"参考价 ¥X [填入]"。
+  Map<String, int> costEstimates({int days = 30}) {
+    final int today = businessDayOf(DateTime.now().millisecondsSinceEpoch);
+    return _queries.costEstimatesBetween(
+      startDay: today - (days - 1),
+      endDay: today,
+    );
+  }
+
   Map<String, int> accountBalances() {
     final AccountDao dao = AccountDao(_queries.db);
     return <String, int>{

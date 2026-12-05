@@ -45,6 +45,7 @@ class OverviewData {
     required this.stockTop,
     required this.revenueRows,
     required this.marginRows,
+    required this.hasZeroCostOutbound,
     required this.monthCompare,
     required this.fromDay,
     required this.toDay,
@@ -62,6 +63,10 @@ class OverviewData {
   /// 按日毛利分项（N-a）。**只查 30 天窗口**，不像营收那样查宽 ——
   /// 毛利没有「月度对比」的需求，多查是白扫表。
   final List<GrossMarginDay> marginRows;
+
+  /// 这段区间里**有没有出库成本为 0 的行**（2026-12-05）。
+  /// `true` ⇒ 毛利卡下方补一句「毛利偏高」的弱提示；`false` ⇒ 不显示（不制造噪音）。
+  final bool hasZeroCostOutbound;
 
   /// 本月至今 vs 上月同期
   final MonthCompare monthCompare;
@@ -182,6 +187,9 @@ OverviewData? _buildOverview({
     stockTop: stocks.top,
     revenueRows: wide,
     marginRows: q.dailyGrossMargin(fromDay: fromDay, toDay: toDay),
+    hasZeroCostOutbound: q
+        .countZeroCostOutbound(fromDay: fromDay, toDay: toDay)
+        .any,
     monthCompare: buildMonthCompare(rows: wide, window: window),
     fromDay: fromDay,
     toDay: toDay,
@@ -1238,6 +1246,22 @@ class _OverviewPageState extends State<OverviewPage> {
           toDay: data.toDay,
           mobileShell: widget.mobileShell,
         ),
+        // 2026-12-05（用户裁定）：**条件提示**，不无条件显示。
+        // 只有这段区间真发生过「出库成本 = 0」才说 —— 成本齐的店不该天天顶一句。
+        if (data.hasZeroCostOutbound)
+          Padding(
+            padding: const EdgeInsets.only(left: 4, right: 4, top: 6),
+            child: Text(
+              '注：有商品没填进价，这段毛利算得偏高（仅供参考）。',
+              key: const Key('overview-margin-estimate-note'),
+              style: TextStyle(
+                height: 1.6,
+                // 小字 + 橙黄，不喧宾夺主
+                fontSize: 12,
+                color: AppColors.warningOrange,
+              ),
+            ),
+          ),
         // N-c（裁定乙「顺带补近期单据 / 欠款两个入口」）：毛利明细里看到
         // 「哪天退货多了」之后，下一步就是去单据页查 —— 入口得在同一屏给。
         if (widget.onNavigate != null) ...<Widget>[

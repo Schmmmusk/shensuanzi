@@ -2092,4 +2092,81 @@ void main() {
     final Rect firstCard = tester.getRect(find.byType(Card).first);
     expect(firstCard.left, closeTo(16, 1), reason: '窄屏不该出现"为了 1080 而浪费边距"');
   });
+
+  // ============================================ 毛利「偏高」弱提示（2026-12-05）
+  //
+  // 用户裁定：**条件提示** —— 只有区间内真发生过「出库成本 = 0」才出现。
+
+  testWidgets('毛利提示：成本齐的店 ⇒ 不出现（不制造噪音）', (WidgetTester tester) async {
+    // 用 seedBiz 造一份**有进价**的库（本文件统一入口）
+    final int todayMs = DateTime.now().millisecondsSinceEpoch;
+    final QueryDao q = await seedBiz(todayMs: todayMs);
+    await tester.pumpWidget(page(queries: q));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const Key('overview-margin-estimate-note')),
+      findsNothing,
+      reason: '这库里的货都有进价，不该顶一句提示',
+    );
+  });
+
+  testWidgets('毛利提示：账上没货就卖 ⇒ 出现一句小字', (WidgetTester tester) async {
+    // 单独开一个空库：只卖不进货 ⇒ 出库成本必然是 0
+    final Directory box2 = Directory.systemTemp.createTempSync('ssz_note_');
+    addTearDown(() {
+      try {
+        box2.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+    final Db db2 = Db.open(p.join(box2.path, 'shensuanzi.db'));
+    addTearDown(db2.close);
+    final QueryDao q2 = QueryDao(db2);
+    final int t2 = 1700000000000;
+    ProductDao(db2).insert(
+      Product(
+        id: 'p-note',
+        code: 'P0001',
+        name: '没进过货的商品',
+        sellPrice: 500,
+        createdAt: t2,
+        updatedAt: t2,
+      ),
+    );
+    PartyDao(db2).insert(
+      Party(
+        id: 'pt-note',
+        name: '客户甲',
+        roles: const <PartyRole>[PartyRole.customer],
+        createdAt: t2,
+        updatedAt: t2,
+      ),
+    );
+    final DateTime now = DateTime.now();
+    String two(int v) => v.toString().padLeft(2, '0');
+    SaleService(engine: RuleEngine(db2), queries: q2).create(
+      SaleDraft(
+        partyId: 'pt-note',
+        date: '${now.year}-${two(now.month)}-${two(now.day)}',
+        lines: <SaleLineDraft>[
+          const SaleLineDraft(
+            productId: 'p-note',
+            productName: '没进过货的商品',
+            quantity: '2',
+            unitPrice: '5.00',
+          ),
+        ],
+      ),
+    );
+
+    await tester.pumpWidget(page(queries: q2, hasAccounts: false));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const Key('overview-margin-estimate-note')),
+      findsOneWidget,
+      reason: '成本为 0 的出库 ⇒ 毛利偏高，必须提示',
+    );
+    expect(find.textContaining('毛利算得偏高'), findsOneWidget);
+  });
 }

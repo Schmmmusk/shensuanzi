@@ -16,6 +16,8 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:shensuanzi_app/shensuanzi_app.dart';
+
+import 'app_colors.dart';
 import 'package:shensuanzi_core/shensuanzi_core.dart';
 import 'scaled.dart';
 
@@ -33,7 +35,15 @@ class ProductsPage extends StatefulWidget {
     this.canWrite = true,
     this.exports,
     this.pendingMarks,
+    this.showCostEstimate = true,
+    this.costEstimateDays = 30,
   });
+
+  /// 是否显示「进价参考值」（2026-12-04，提案 65）。关掉 ⇒ 未填进价只显示「未填」。
+  final bool showCostEstimate;
+
+  /// 参考值窗口（业务日，默认 30 天）
+  final int costEstimateDays;
 
   /// `null` = 数据库没打开成功（启动时选的位置有问题）
   final ProductService? service;
@@ -64,6 +74,27 @@ class _ProductsPageState extends State<ProductsPage> {
 
   /// 默认只看启用中的；勾上之后连已停用的一起显示
   bool _showInactive = false;
+
+  /// 进价**参考值**（`productId -> 分`）。2026-12-04 提案 65：
+  /// 从最近 N 个业务日的采购单算加权均价，**只用于显示，绝不回写档案**。
+  Map<String, int> _estimates = const <String, int>{};
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _loadEstimates();
+  }
+
+  /// 取一次参考值（拿不到就当没有 —— 绝不因为它是"参考"而让页面报错）
+  void _loadEstimates() {
+    final ProductService? service = widget.service;
+    if (service == null || !widget.showCostEstimate) return;
+    try {
+      _estimates = service.costEstimates(days: widget.costEstimateDays);
+    } catch (_) {
+      _estimates = const <String, int>{};
+    }
+  }
 
   @override
   void dispose() {
@@ -365,6 +396,8 @@ class _ProductsPageState extends State<ProductsPage> {
                           _ProductRow(
                             product: rows[index],
                             isPending: pending.contains(rows[index].id),
+                            showCostEstimate: widget.showCostEstimate,
+                            costEstimate: _estimates[rows[index].id],
                             onEdit: _edit,
                             onToggleActive: _toggleActive,
                           ),
@@ -383,6 +416,8 @@ class _ProductRow extends StatelessWidget {
     required this.isPending,
     required this.onEdit,
     required this.onToggleActive,
+    this.showCostEstimate = true,
+    this.costEstimate,
   });
 
   final Product product;
@@ -392,6 +427,12 @@ class _ProductRow extends StatelessWidget {
 
   final ValueChanged<Product> onEdit;
   final ValueChanged<Product> onToggleActive;
+
+  /// 是否展示进价参考值（关掉 ⇒ 未填只显示「未填」）
+  final bool showCostEstimate;
+
+  /// 该商品的**参考进价**（分）。`null` = 窗口内没进过货 ⇒ 不显示参考
+  final int? costEstimate;
 
   @override
   Widget build(BuildContext context) {
@@ -465,12 +506,7 @@ class _ProductRow extends StatelessWidget {
             '售价',
             product.sellPrice,
           );
-          final Widget cost = _priceColumn(
-            context,
-            theme,
-            '进价',
-            product.costPrice,
-          );
+          final Widget cost = _costColumn(context, theme, product);
           final Widget edit = TextButton(
             onPressed: () => onEdit(product),
             child: const Text('编辑'),
@@ -508,6 +544,71 @@ class _ProductRow extends StatelessWidget {
             ],
           );
         },
+      ),
+    );
+  }
+
+  /// 进价列三态（2026-12-04，提案 65）：
+  ///
+  /// | 情况 | 显示 |
+  /// |---|---|
+  /// | 档案有进价 | `¥12.34`（与原来一样） |
+  /// | 没填 + 有参考值 + 开关开 | `¥10.80` + 小字 **估计** |
+  /// | 其余 | **`未填`**（灰字，**不显示 ¥0.00**） |
+  Widget _costColumn(BuildContext context, ThemeData theme, Product product) {
+    final bool hasCost = product.costPrice > 0;
+    final int? estimate = showCostEstimate ? costEstimate : null;
+    final Widget body;
+    if (hasCost) {
+      body = Text(
+        '¥${Money.format(product.costPrice)}',
+        style: const TextStyle(height: 1.6),
+      );
+    } else if (estimate != null) {
+      // 2026-12-05（用户）：**颜色 + 符号双重标记**，中老年用户一眼分得清
+      // 「这是参考值」而不是真实进价 —— 只说小字不够，只说颜色对色觉弱的人也不够。
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: <Widget>[
+          Text(
+            '≈ ¥${Money.format(estimate)}',
+            key: Key('product-cost-estimate-${product.id}'),
+            style: const TextStyle(
+              height: 1.6,
+              color: AppColors.warningOrange,
+            ),
+          ),
+          Text(
+            '估计',
+            style: const TextStyle(
+              height: 1.4,
+              fontSize: 11,
+              color: AppColors.warningOrange,
+            ),
+          ),
+        ],
+      );
+    } else {
+      body = Text(
+        '未填',
+        key: Key('product-cost-missing-${product.id}'),
+        style: TextStyle(height: 1.6, color: theme.textTheme.bodySmall?.color),
+      );
+    }
+    return SizedBox(
+      width: scaledOf(context, amountColumnBase),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: <Widget>[
+          Text(
+            '进价',
+            style: TextStyle(
+              height: 1.6,
+              color: theme.textTheme.bodySmall?.color,
+            ),
+          ),
+          body,
+        ],
       ),
     );
   }

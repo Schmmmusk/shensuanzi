@@ -14,7 +14,9 @@
 library;
 
 import '../dao/product_dao.dart';
+import '../dao/query_dao.dart';
 import '../db/database.dart';
+import '../models/document.dart' show businessDayOf;
 import '../models/product.dart';
 import '../rules/product_code_generator.dart';
 import '../util/ids.dart';
@@ -33,10 +35,23 @@ class ProductDraftInvalid implements Exception {
   String toString() => 'ProductDraftInvalid($summary)';
 }
 
+/// 进价参考窗口的默认天数（提案 65，2026-12-04 用户裁定：30 天）
+const int kCostEstimateDefaultDays = 30;
+
 class ProductService {
   ProductService(this.db)
     : _products = ProductDao(db),
       _codes = ProductCodeGenerator(db);
+
+  /// 进价**参考值**（只读，不写档案）：最近 [days] 个业务日的采购加权均价。
+  ///
+  /// 口径与 `QueryDao.costEstimatesBetween` 同源；这里只负责"把天数换成业务日区间"。
+  Map<String, int> costEstimates({int days = kCostEstimateDefaultDays}) {
+    final int today = businessDayOf(DateTime.now().millisecondsSinceEpoch);
+    return QueryDao(
+      db,
+    ).costEstimatesBetween(startDay: today - (days - 1), endDay: today);
+  }
 
   final Db db;
   final ProductDao _products;

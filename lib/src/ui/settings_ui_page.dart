@@ -94,6 +94,46 @@ class _SettingsUiPageState extends State<SettingsUiPage> {
     );
   }
 
+  /// 自定义参考窗口（1–365 天）。用户自己填，这里只做范围校验。
+  Future<void> _pickCustomDays(AppConfig current) async {
+    final TextEditingController ctl = TextEditingController(
+      text: '${current.costEstimateDays}',
+    );
+    final int? days = await showDialog<int>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: const Text('参考窗口'),
+        content: TextField(
+          key: const Key('setting-cost-window-input'),
+          controller: ctl,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(
+            labelText: '看最近多少天的进货价',
+            suffixText: '天',
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const Key('setting-cost-window-ok'),
+            onPressed: () {
+              final int? v = int.tryParse(ctl.text.trim());
+              if (v == null || v < 1 || v > 365) return;
+              Navigator.of(context).pop(v);
+            },
+            child: const Text('确定'),
+          ),
+        ],
+      ),
+    );
+    ctl.dispose();
+    if (days == null) return;
+    widget.onApply(current.copyWith(costEstimateDays: days));
+  }
+
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
@@ -215,6 +255,67 @@ class _SettingsUiPageState extends State<SettingsUiPage> {
                 ]),
 
                 // ---- 店名（SC-2）----
+                // ---- 进价参考值（2026-12-04，提案 65）----
+                section('进价参考值', <Widget>[
+                  Text(
+                    '商品没填进价时，用最近一段时间**进过的货**算个参考价，'
+                    '在商品页和采购页给你看一眼。\n'
+                    '它只是参考：不会写进商品档案，也不影响毛利和成本。',
+                    style: TextStyle(height: 1.6, color: secondary),
+                  ),
+                  SwitchListTile(
+                    key: const Key('setting-show-cost-estimate'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('显示进价参考值'),
+                    subtitle: Text(
+                      current.showCostEstimate
+                          ? '现在：没填进价的商品会显示「≈ ¥10.80 估计」（浅橙色）'
+                          : '现在：没填进价的商品只显示「未填」',
+                    ),
+                    value: current.showCostEstimate,
+                    onChanged: (bool value) => widget.onApply(
+                      current.copyWith(showCostEstimate: value),
+                    ),
+                  ),
+                  if (current.showCostEstimate) ...<Widget>[
+                    const SizedBox(height: 4),
+                    Text(
+                      '参考窗口：最近 ${current.costEstimateDays} 天',
+                      style: TextStyle(height: 1.6, color: secondary),
+                    ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: <Widget>[
+                        for (final int days in <int>[7, 30, 60, 90, 180])
+                          ChoiceChip(
+                            key: Key('setting-cost-window-$days'),
+                            label: Text('$days 天'),
+                            selected: current.costEstimateDays == days,
+                            onSelected: (_) => widget.onApply(
+                              current.copyWith(costEstimateDays: days),
+                            ),
+                          ),
+                        ChoiceChip(
+                          key: const Key('setting-cost-window-custom'),
+                          avatar: const Icon(Icons.tune, size: 16),
+                          label: const Text('自定义'),
+                          selected: !<int>[
+                            7,
+                            30,
+                            60,
+                            90,
+                            180,
+                          ].contains(current.costEstimateDays),
+                          onSelected: (_) => _pickCustomDays(current),
+                        ),
+                      ],
+                    ),
+                  ],
+                ]),
+                const SizedBox(height: 16),
+
                 section('店名（可选）', <Widget>[
                   TextField(
                     key: const Key('setting-shop-name'),
