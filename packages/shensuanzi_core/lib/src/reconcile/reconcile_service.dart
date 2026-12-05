@@ -106,6 +106,7 @@ class ReconcileReport {
     required this.diffs,
     required this.documentCount,
     required this.lineCount,
+    this.zeroCostOutboundRows = 0,
   });
 
   /// 期间（业务日序号，见 `businessDayOf`）
@@ -115,6 +116,13 @@ class ReconcileReport {
   final List<ReconcileDiff> diffs;
   final int documentCount;
   final int lineCount;
+
+  /// 区间内**零成本出库**的行数（卖出去了，但账上没货 / 没成本记录）。
+  ///
+  /// ⚠️ 它**不是差异**（2026-12-05 用户裁定「折中方案」）：
+  /// 账本身没算错，只是成本没录 —— 所以只在页面上给一句提示，不进 [diffs]，
+  /// 也不影响 [ok]。判据与概览页毛利提示同一个（`countZeroCostOutbound`）。
+  final int zeroCostOutboundRows;
 
   bool get ok => diffs.isEmpty;
 
@@ -270,6 +278,22 @@ class ReconcileService {
       );
     }
 
+    final int zeroCostRows =
+        _db.raw
+                .select(
+                  '''
+          SELECT COUNT(*) AS n FROM ${Schema.stockLedger} l
+          JOIN ${Schema.documents} d ON d.id = l.document_id
+          WHERE d.doc_type IN ('sale', 'delivery')
+            AND d.business_day BETWEEN ? AND ?
+            AND l.quantity < 0
+            AND l.total_cost = 0
+          ''',
+                  <Object?>[startDay, endDay],
+                )
+                .first['n']!
+            as int;
+
     final int docs =
         _db.raw.select('SELECT COUNT(*) c FROM ${Schema.documents}').first['c']!
             as int;
@@ -286,6 +310,7 @@ class ReconcileService {
       diffs: List<ReconcileDiff>.unmodifiable(diffs),
       documentCount: docs,
       lineCount: lines,
+      zeroCostOutboundRows: zeroCostRows,
     );
   }
 

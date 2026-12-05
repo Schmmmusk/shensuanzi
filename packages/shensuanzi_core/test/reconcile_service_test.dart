@@ -301,4 +301,66 @@ void main() {
       reason: 'NULL 是合法的预收预付，误报会让用户以为账坏了',
     );
   });
+
+  // 2026-12-05（用户裁定折中方案）：零成本出库**不是差异**，只给提示用的行数。
+  test('零成本出库：report 给出行数，但 diffs 仍为空、ok 仍为 true', () {
+    // 没进货就卖
+    sales.create(
+      SaleDraft(
+        partyId: 'pt1',
+        date: '2026-12-05',
+        lines: <SaleLineDraft>[
+          const SaleLineDraft(
+            productId: productId,
+            productName: '可乐',
+            quantity: '2',
+            unitPrice: '5.00',
+          ),
+        ],
+      ),
+    );
+    final ReconcileReport report = ReconcileService(db).run(
+      startDay: dayOf(DateTime(2026, 12, 1)),
+      endDay: dayOf(DateTime(2026, 12, 31)),
+    );
+    expect(report.zeroCostOutboundRows, 1, reason: '这一行的出库成本是 0');
+    expect(report.ok, isTrue, reason: '账没算错 —— 不许把它当差异');
+    expect(report.diffs, isEmpty);
+  });
+
+  test('成本齐全 ⇒ 行为 0（不提示）', () {
+    purchases.create(
+      PurchaseDraft(
+        partyId: 'pt1',
+        date: '2026-12-02',
+        lines: <PurchaseLineDraft>[
+          const PurchaseLineDraft(
+            productId: productId,
+            productName: '可乐',
+            quantity: '10',
+            unitPrice: '2.00',
+          ),
+        ],
+      ),
+    );
+    sales.create(
+      SaleDraft(
+        partyId: 'pt1',
+        date: '2026-12-05',
+        lines: <SaleLineDraft>[
+          const SaleLineDraft(
+            productId: productId,
+            productName: '可乐',
+            quantity: '2',
+            unitPrice: '5.00',
+          ),
+        ],
+      ),
+    );
+    final ReconcileReport report = ReconcileService(db).run(
+      startDay: dayOf(DateTime(2026, 12, 1)),
+      endDay: dayOf(DateTime(2026, 12, 31)),
+    );
+    expect(report.zeroCostOutboundRows, 0);
+  });
 }

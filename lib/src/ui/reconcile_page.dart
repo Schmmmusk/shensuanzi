@@ -151,6 +151,24 @@ class _ReconcilePageState extends State<ReconcilePage> {
             _failureCard(theme)
           else if (_report != null) ...<Widget>[
             _verdictCard(theme, _report!),
+            // 2026-12-05（用户裁定的折中方案）：**提示，不是差异**。
+            // 账本身没算错，只是「卖出去的货没有成本记录」—— 这么说比报一条
+            // 差异更准，也不会稀释真正的账实不符。
+            if (_report!.zeroCostOutboundRows > 0)
+              Padding(
+                padding: const EdgeInsets.only(left: 4, right: 4, top: 8),
+                child: Text(
+                  '有商品没填进价、账上也没有库存就卖出去了'
+                  '（本期间 ${_report!.zeroCostOutboundRows} 行），'
+                  '请到库存页看看。',
+                  key: const Key('reconcile-zero-cost-note'),
+                  style: const TextStyle(
+                    height: 1.6,
+                    fontSize: 12,
+                    color: AppColors.warningOrange,
+                  ),
+                ),
+              ),
             const SizedBox(height: 12),
             for (final ReconcileSection s in _report!.sections) ...<Widget>[
               _sectionCard(theme, s),
@@ -402,10 +420,7 @@ class _ReconcilePageState extends State<ReconcilePage> {
             style: TextStyle(height: 1.6, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 4),
-          Text(
-            "$_failure",
-            style: const TextStyle(height: 1.6, fontSize: 12),
-          ),
+          Text("$_failure", style: const TextStyle(height: 1.6, fontSize: 12)),
           const SizedBox(height: 8),
           TextButton(
             key: const Key('reconcile-retry'),

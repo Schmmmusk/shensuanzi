@@ -213,4 +213,41 @@ void main() {
     expect(File(dbPath).lengthSync(), sizeBefore);
     expect(File(dbPath).readAsBytesSync(), bytesBefore);
   });
+
+  testWidgets('零成本出库 ⇒ 页面上有一句提示（不是差异，仍是绿勾）', (WidgetTester tester) async {
+    // 没进货就卖：只开销售单（账上没货 ⇒ 出库成本 0）
+    SaleService(engine: RuleEngine(db), queries: QueryDao(db)).create(
+      SaleDraft(
+        partyId: 'pt1',
+        date: '2026-12-04',
+        lines: <SaleLineDraft>[
+          const SaleLineDraft(
+            productId: 'p1',
+            productName: '可乐',
+            quantity: '2',
+            unitPrice: '5.00',
+          ),
+        ],
+      ),
+    );
+    await pump(tester, page(now: DateTime(2026, 12, 4)));
+
+    expect(
+      find.byKey(const Key('reconcile-zero-cost-note')),
+      findsOneWidget,
+      reason: '有零成本出库就要提示',
+    );
+    expect(find.textContaining('请到库存页看看'), findsOneWidget);
+    expect(
+      find.byKey(const Key('reconcile-ok-icon')),
+      findsOneWidget,
+      reason: '提示不是差异 —— 结论仍应是绿勾',
+    );
+  });
+
+  testWidgets('成本齐全 ⇒ 没有那句提示', (WidgetTester tester) async {
+    seedSale(); // setUp 里已进过货（purchase 10 件）
+    await pump(tester, page(now: DateTime(2026, 12, 4)));
+    expect(find.byKey(const Key('reconcile-zero-cost-note')), findsNothing);
+  });
 }
