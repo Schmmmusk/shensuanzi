@@ -72,6 +72,30 @@ class GrossMarginDay {
   /// 这一天有没有经营活动（同 `RevenueDay`：净额 0 不代表没做生意）
   bool get isEmpty => documentCount == 0 && returnCount == 0;
 }
+
+/// **每收 ¥100 大约赚多少**（分）。收入 ≤ 0 ⇒ `null`（比率没有意义，不许除）。
+///
+/// ## 为什么单位是"分"而不是"元"
+///
+/// 入参是分、出参也是分（`¥100` 的利润 = `10000` 分）。调用方用 `Money.format`
+/// 印出来就是「¥100.00」。
+///
+/// ## 2026-12-05 修正的 bug
+///
+/// 旧公式是 `margin * 100 / revenue` —— **少乘了 100**：
+/// 收入 ¥30、毛利 ¥30（毛利率 100%）会被算成 `100` 分 = **¥1.00**，
+/// 用户当场看出「1/100 的系数搞错了」。正确是 `margin * 10000 / revenue`。
+///
+/// 负数按"四舍五入、远离零"处理（`-0.5` 分进成 `-1`），避免正负不对称。
+int? per100ProfitCents({required int marginCents, required int revenueCents}) {
+  if (revenueCents <= 0) return null;
+  final int numerator = marginCents * 10000;
+  final int sign = numerator.isNegative ? -1 : 1;
+  final int n = numerator.abs();
+  final int d = revenueCents.abs();
+  return sign * ((2 * n + d) ~/ (2 * d));
+}
+
 /// 毛利图上一个桶（一天 / 一周 / 一月）—— 分量与 [GrossMarginDay] 一一对应。
 class GrossMarginPoint {
   const GrossMarginPoint({
@@ -102,10 +126,7 @@ class GrossMarginPoint {
 
   /// 毛利（分）—— 与 [GrossMarginDay.grossMarginCents] 同一个恒等式
   int get grossMarginCents =>
-      revenueCents -
-      saleCostCents -
-      stocktakeLossCents -
-      returnCostAdjustCents;
+      revenueCents - saleCostCents - stocktakeLossCents - returnCostAdjustCents;
 
   /// 这个桶里有没有经营活动（同 `RevenuePoint`）
   bool get isEmpty => documentCount == 0 && returnCount == 0;

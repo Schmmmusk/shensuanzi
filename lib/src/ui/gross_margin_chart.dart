@@ -166,8 +166,19 @@ class _GrossMarginChartCardState extends State<GrossMarginChartCard> {
       // 收入 ≤ 0（没卖 / 卖的被退货抵完还倒贴）⇒ 比率没有意义，不能除
       return '$head —— 这段时间卖的钱都被退货抵完了，谈不上赚。';
     }
-    final int per100 = ((margin * 100) / revenue).round();
-    final String rate = '每收 ¥100 大约赚 ¥${Money.formatGrouped(per100)}';
+    // 2026-12-05（用户实测抓到的 bug）：旧式 `margin * 100 / revenue` **少乘 100**
+    // ⇒ 毛利率 100% 被印成「每收 ¥100 赚 ¥1.00」。判据挪进 core 的纯函数，
+    // 单位统一为"分"，这里只负责把正负说成人话。
+    final int? per100 = per100ProfitCents(
+      marginCents: margin,
+      revenueCents: revenue,
+    );
+    // 负毛利不能说「赚 ¥-65.00」—— 说「亏 ¥65.00」
+    final String rate = per100 == null
+        ? ''
+        : per100 >= 0
+        ? '每收 ¥100 大约赚 ¥${Money.formatGrouped(per100)}'
+        : '每收 ¥100 大约亏 ¥${Money.formatGrouped(-per100)}';
     if (margin < 0) {
       // 负毛利要说人话：不是「赚了负的」，是**亏的**；并且给下一步（UI 原则：
       // 错误信息说「怎么办」）

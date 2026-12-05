@@ -2168,5 +2168,12 @@ void main() {
       reason: '成本为 0 的出库 ⇒ 毛利偏高，必须提示',
     );
     expect(find.textContaining('毛利算得偏高'), findsOneWidget);
+    // 2026-12-05 修的计算 bug：收入 ¥30、毛利 ¥30 ⇒ 每收 ¥100 应赚 ¥100.00
+    // （旧公式少乘 100，印成 ¥1.00）。这条断言是那个 bug 的端到端护栏。
+    expect(
+      find.textContaining('每收 ¥100 大约赚 ¥100.00'),
+      findsOneWidget,
+      reason: '毛利率 100% 必须印成 ¥100.00',
+    );
   });
 }

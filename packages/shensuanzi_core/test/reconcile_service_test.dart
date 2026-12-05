@@ -212,4 +212,93 @@ void main() {
     // BOM（Excel 打开不乱码）
     expect(reconcileCsvBytes(report).take(3), <int>[0xEF, 0xBB, 0xBF]);
   });
+
+  // ==================================================== 2026-12-05 用户实测两处 bug
+
+  test('**历史期间**：12 月的期末不含 1 月的出库（原来把 80 当成 12 月末）', () {
+    // 12 月进货 100，1 月卖出 20 ⇒ 12 月末应是 100
+    purchases.create(
+      PurchaseDraft(
+        partyId: 'pt1',
+        date: '2026-12-20',
+        lines: <PurchaseLineDraft>[
+          const PurchaseLineDraft(
+            productId: productId,
+            productName: '可乐',
+            quantity: '100',
+            unitPrice: '2.00',
+          ),
+        ],
+      ),
+    );
+    sales.create(
+      SaleDraft(
+        partyId: 'pt1',
+        date: '2027-01-05',
+        lines: <SaleLineDraft>[
+          const SaleLineDraft(
+            productId: productId,
+            productName: '可乐',
+            quantity: '20',
+            unitPrice: '5.00',
+          ),
+        ],
+      ),
+    );
+
+    final ReconcileReport report = ReconcileService(db).run(
+      startDay: dayOf(DateTime(2026, 12, 1)),
+      endDay: dayOf(DateTime(2026, 12, 31)),
+    );
+    final ReconcileSection stock = report.sections.firstWhere(
+      (ReconcileSection s) => s.check == ReconcileCheck.stock,
+    );
+    expect(stock.closing, 100, reason: '12 月末库存 = 期初 0 + 12 月入库 100');
+    expect(stock.closed, isTrue);
+    expect(
+      report.diffs.where((ReconcileDiff d) => d.code == 'stock_mismatch'),
+      isEmpty,
+      reason: '1 月的正常出库不该被算成 12 月的差异',
+    );
+  });
+
+  test('核销：target_doc_id 指向不存在的单 ⇒ 报 orphan_ledger', () {
+    db.raw.execute('PRAGMA foreign_keys = OFF');
+    db.raw.execute(
+      "INSERT INTO settlements (id, receipt_doc_id, target_doc_id, amount, "
+      "seq_no, created_at) VALUES ('st-orphan', 'no-receipt', 'no-target', 100, 1, 0)",
+    );
+    final ReconcileReport report = ReconcileService(db).run(
+      startDay: dayOf(DateTime(2026, 12, 1)),
+      endDay: dayOf(DateTime(2026, 12, 31)),
+    );
+    expect(
+      report.diffs.any(
+        (ReconcileDiff d) =>
+            d.code == 'orphan_ledger' && d.detail.contains('no-target'),
+      ),
+      isTrue,
+      reason: '目标单据不存在必须被抓出来',
+    );
+  });
+
+  test('核销：target_doc_id 为 NULL（预收预付）⇒ **不报**', () {
+    db.raw.execute('PRAGMA foreign_keys = OFF');
+    db.raw.execute(
+      "INSERT INTO settlements (id, receipt_doc_id, target_doc_id, amount, "
+      "seq_no, created_at) VALUES ('st-prepaid', 'no-receipt', NULL, 100, 1, 0)",
+    );
+    final ReconcileReport report = ReconcileService(db).run(
+      startDay: dayOf(DateTime(2026, 12, 1)),
+      endDay: dayOf(DateTime(2026, 12, 31)),
+    );
+    expect(
+      report.diffs.any(
+        (ReconcileDiff d) =>
+            d.code == 'orphan_ledger' && d.title.contains('核销指向'),
+      ),
+      isFalse,
+      reason: 'NULL 是合法的预收预付，误报会让用户以为账坏了',
+    );
+  });
 }

@@ -40,6 +40,7 @@ class ReconcileSection {
     required this.change,
     required this.closing,
     required this.diffCount,
+    this.unattributed = 0,
   });
 
   final ReconcileCheck check;
@@ -54,8 +55,12 @@ class ReconcileSection {
   /// 这一节里被发现的问题条数（0 = 干净）
   final int diffCount;
 
-  /// 期初 + 本期 == 期末。**不成立 = 有流水归不进任何期间**（孤儿 / 缺业务日）。
-  bool get closed => opening + change == closing;
+  /// 归不进任何期间的流水行数（单据不存在 / 单据缺业务日）。
+  /// 与「期初 + 本期 ≠ 期末」相比，这个数**能直接定位**问题。
+  final int unattributed;
+
+  /// 期间切分闭合：期初 + 本期 == 期末，**且没有归不进期间的流水**。
+  bool get closed => opening + change == closing && unattributed == 0;
   bool get ok => closed && diffCount == 0;
 }
 
@@ -243,7 +248,7 @@ class ReconcileService {
               '期初 ${_num(s.opening, s.unit)} + 本期 ${_num(s.change, s.unit)} '
               '≠ 期末 ${_num(s.closing, s.unit)}，'
               '差 ${_num(s.closing - s.opening - s.change, s.unit)}'
-              '（多半有流水挂不上单据，或单据缺业务日）',
+              '（有 ${s.unattributed} 行流水挂不上单据，或单据缺业务日）',
         ),
       );
     }
@@ -261,6 +266,7 @@ class ReconcileService {
         change: s.change,
         closing: s.closing,
         diffCount: count,
+        unattributed: s.unattributed,
       );
     }
 
@@ -315,11 +321,19 @@ class ReconcileService {
         COALESCE(SUM(CASE WHEN d.business_day < ? THEN t.$column ELSE 0 END), 0) AS opening,
         COALESCE(SUM(CASE WHEN d.business_day BETWEEN ? AND ?
                           THEN t.$column ELSE 0 END), 0) AS change,
-        COALESCE(SUM(t.$column), 0) AS closing
+        -- ⚠️ 2026-12-05 用户实测抓到的 bug：原先是 SUM(全部行)，
+        -- 查 12 月时会把 1 月的出库也算进「12 月期末」（80 件的库存被当成
+        -- 12 月末应有 100 件）⇒ 历史期间天天误报差异。**必须带上界。**
+        COALESCE(SUM(CASE WHEN d.business_day <= ?
+                          THEN t.$column ELSE 0 END), 0) AS closing,
+        -- 「归不进任何期间」的行：单据不见了，或单据没有业务日。
+        -- 这类行既进不了期初也进不了本期，**正是要对账抓出来的**。
+        COALESCE(SUM(CASE WHEN d.id IS NULL OR d.business_day IS NULL
+                           THEN 1 ELSE 0 END), 0) AS orphan_rows
       FROM $table t
       LEFT JOIN ${Schema.documents} d ON d.id = t.$docColumn
       ''',
-          <Object?>[startDay, startDay, endDay],
+          <Object?>[startDay, startDay, endDay, endDay],
         )
         .first;
 
@@ -339,6 +353,7 @@ class ReconcileService {
       unit: unit,
       opening: opening,
       change: row['change']! as int,
+      unattributed: (row['orphan_rows']! as int),
       closing:
           (row['closing']! as int) +
           (addInitial
@@ -382,6 +397,26 @@ class ReconcileService {
           ),
         );
       }
+    }
+    // 核销还有**第二个关联方向**（2026-12-05 用户指出）：
+    // `target_doc_id` 指向被核销的那张单，可为 NULL（预收 / 预付）。
+    // NULL 是合法的，**只在非空时**校验它指的单还在不在。
+    final List<Map<String, Object?>> targets = _db.raw.select('''
+      SELECT s.target_doc_id AS doc_id, COUNT(*) n
+      FROM ${Schema.settlements} s
+      LEFT JOIN ${Schema.documents} d ON d.id = s.target_doc_id
+      WHERE s.target_doc_id IS NOT NULL AND d.id IS NULL
+      GROUP BY s.target_doc_id
+      ''');
+    for (final Map<String, Object?> r in targets) {
+      out.add(
+        ReconcileDiff(
+          code: 'orphan_ledger',
+          title: '核销指向的单据找不到了',
+          detail: '${r['n']} 条核销记录的目标单据 id 是 ${r['doc_id']}，单据表里没有这张单',
+          documentId: r['doc_id'] as String?,
+        ),
+      );
     }
     return out;
   }
