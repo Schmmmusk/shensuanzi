@@ -45,4 +45,26 @@ void main() {
 
     expect(find.byKey(const Key('setting-reconcile')), findsNothing);
   });
+
+  // 2026-12-05：手机壳**不给**对账入口（手机只有镜像库，拿副本查账不可信）。
+  // 外壳的判据是 `dbPath: allowBackup ? … : null`（allowBackup = !mobileShell），
+  // 这条用例钉住「没 dbPath 就不出现」这一半；外壳那半见 app_shell 注释。
+  testWidgets('手机壳（无 dbPath）⇒ 数据页里没有期末对账', (WidgetTester tester) async {
+    await tester.binding.setSurfaceSize(const Size(900, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SettingsDataPage(
+            config: const AppConfig(dataDirectory: r'D:/神算子数据'),
+            // 手机壳不传 dbPath
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('setting-reconcile')), findsNothing);
+  });
 }

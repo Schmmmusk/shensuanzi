@@ -25139,3 +25139,35 @@ WHERE d.doc_type IN ('sale','delivery')     -- 只有它们结转成本（与 da
 
 `analyze 0` · root **729** · core **921**。
 
+---
+
+### 一百七十九、2026-12-05 **双端验收清单更新 + 手机端对账入口闸门（顺带发现的真问题）**
+
+#### ① 桌面清单（`docs/desktop_acceptance.md`）
+
+- 章数口径 20 → **21**（并写明「应用内读 `manual_content.dart`，`packaging/用户手册.html`
+  是生成物，两边不一致 = 只改了生成物」）；
+- 新增 **§九之二「本次新增专项」**：对账 **N1–N7**、进价参考 **N8–N12**、宽屏表格 **N13–N16**，
+  每条判据只写「看到什么」；
+- 矩阵 C 维改 21 章；**最小回归集**加 ⑩（参考价不预填 / 关开关变「未填」）与
+  ⑪（对账跑前跑后 `shensuanzi.db` 字节数一致）。
+
+#### ② 安卓清单（`docs/android_acceptance.md`）
+
+新增 **§四「本轮桌面新增功能在手机上的表现」M1–M5**：手册 21 章可见 / **手机无对账入口**
+（设计，不是缺功能）/ 手机成本不出现 `≈` / 手机开单后电脑对账仍绿勾 / 窄屏仍是卡片。
+回报格式随之加「四、」段。
+
+#### ③ 写清单时发现的真问题：**手机端本来会看到对账入口**
+
+`app_shell` 给 `SettingsPage` 的 `dbPath` 原来是无条件传 `shell.databasePath`，
+而手机壳的 `databasePath` 是**镜像库**路径 ⇒ 手机上也会冒出「期末对账」，
+点进去等于**用副本查账本**（结论不可信，还会误导用户）。
+
+**已修**：`dbPath: allowBackup ? shell.databasePath : null`（`allowBackup = !mobileShell`）。
+用例：`reconcile_entry_test.dart` 新增「手机壳（无 dbPath）⇒ 没有该入口」。
+
+#### ④ 门禁
+
+`analyze 0` · root **730**（+1）· core **921**。
+

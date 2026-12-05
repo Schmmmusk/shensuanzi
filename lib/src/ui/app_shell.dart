@@ -562,8 +562,10 @@ Widget appShellPage(
       // #40 余项：手动刷新（手机壳不传 ⇒ 不显示）
       onRefreshNow: onRefreshNow,
       // 2026-12-04（提案 67）：期末对账 —— 需要库路径（单开只读连接）、
-      // 导出入口，以及"差异行 → 单据详情"的跳转
-      dbPath: shell.databasePath,
+      // 导出入口，以及"差异行 → 单据详情"的跳转。
+      // ⚠️ **手机端不给**（2026-12-05 修）：手机只有**镜像库**，拿它跑对账
+      // 等于用副本检查账本 —— 结论既不可信、又会误导用户。对账是桌面功能。
+      dbPath: allowBackup ? shell.databasePath : null,
       exports: shell.exports,
       onOpenDocument: shell.settlements == null
           ? null
