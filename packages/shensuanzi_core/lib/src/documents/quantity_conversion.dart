@@ -150,7 +150,10 @@ String packageEntryHint({
   required String baseUnit,
   required String packageUnit,
   required int packageSize,
-}) => '1 $packageUnit = $packageSize $baseUnit，入库按 $packageSize $baseUnit记。';
+}) =>
+    // 2026-12-05（用户）：原来写「**入库**按 N 记」，但三页共用 —— 销售页是出库，
+    // 说「入库」是错的。改成中性「记账按」，三页都对。
+    '1 $packageUnit = $packageSize $baseUnit，记账按 $packageSize $baseUnit。';
 
 /// 切单位但**价格没换成**（除不尽，保留原值）时的告知 —— §BG 裁定 ②：
 /// 让用户一眼看出「这个数字现在被解释成什么单位」。橙色告知，不拦提交。

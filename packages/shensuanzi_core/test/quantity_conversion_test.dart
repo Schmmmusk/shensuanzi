@@ -225,7 +225,7 @@ void main() {
     test('packageEntryHint —— 只在切到包装单位时显示的那句', () {
       expect(
         packageEntryHint(baseUnit: '瓶', packageUnit: '箱', packageSize: 12),
-        '1 箱 = 12 瓶，入库按 12 瓶记。',
+        '1 箱 = 12 瓶，记账按 12 瓶。',
       );
     });
 

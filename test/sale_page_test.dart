@@ -906,14 +906,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(priceField().controller!.text, '30.00');
     expect(find.text('箱'), findsWidgets, reason: '单位列要跟着切到「箱」');
-    expect(find.text('1 箱 = 12 瓶，入库按 12 瓶记。'), findsOneWidget);
+    expect(find.text('1 箱 = 12 瓶，记账按 12 瓶。'), findsOneWidget);
 
     // 切回「瓶」⇒ ÷12 还原；换算说明消失（只在切到包装时显示，裁定 ③）
     await tester.tap(find.widgetWithText(ChoiceChip, '瓶'));
     await tester.pumpAndSettle();
     expect(priceField().controller!.text, '2.50');
     expect(find.text('瓶'), findsWidgets, reason: '单位列切回「瓶」');
-    expect(find.text('1 箱 = 12 瓶，入库按 12 瓶记。'), findsNothing);
+    expect(find.text('1 箱 = 12 瓶，记账按 12 瓶。'), findsNothing);
   });
 
   // ============================================ M12：改数量后让价重算（2026-10-08）

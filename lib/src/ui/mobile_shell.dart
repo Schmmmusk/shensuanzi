@@ -22,6 +22,7 @@ import 'package:flutter/material.dart';
 import 'package:shensuanzi_app/shensuanzi_app.dart';
 import 'package:shensuanzi_core/shensuanzi_core.dart';
 
+import 'about_page.dart';
 import 'app_dialog.dart';
 import 'app_shell.dart';
 import 'local_db_banner.dart';
@@ -212,11 +213,17 @@ class _MobileShellState extends State<MobileShell> {
         title: Text('版本与反馈', style: const TextStyle(height: 1.6)),
         subtitle: Text(AppVersion.display, style: const TextStyle(height: 1.6)),
         trailing: const Icon(Icons.chevron_right),
-        // 反馈方式（GitHub / 邮箱）与版本说明都在帮助页最后一章
-        onTap: () {
-          final NavDestination? destination = AppNavigation.byId('help');
-          if (destination != null) _openFull(destination);
-        },
+        // ⚠️ 2026-12-05 用户报的真问题：这里原来和「帮助」指向**同一个 destination**
+        // ⇒ 点「版本与反馈」却进了帮助页，看起来就是坏了。
+        // 现在打开**关于页**（与桌面「设置 → 关于」同一个页面）。
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (BuildContext _) => AboutPage(
+              versionLine: AppVersion.display,
+              schemaVersion: Schema.version,
+            ),
+          ),
+        ),
       ),
       Padding(
         padding: const EdgeInsets.all(16),

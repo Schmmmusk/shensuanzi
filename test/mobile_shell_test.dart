@@ -92,6 +92,38 @@ void main() {
     expect(find.text('版本与反馈'), findsOneWidget);
     expect(find.textContaining(AppVersion.display), findsOneWidget);
   });
+
+  // 2026-12-05 用户报的真问题：这两个入口原来指向同一个 destination
+  // ⇒ 点「版本与反馈」进了帮助页。现在必须是**两个不同的页**。
+  testWidgets('我的 tab：帮助 与 版本与反馈是**两个不同的页面**', (WidgetTester tester) async {
+    await tester.pumpWidget(page());
+    await tester.tap(find.text('我的'));
+    await tester.pumpAndSettle();
+
+    // ① 帮助 → 帮助页（有「查看完整手册」入口）
+    await tester.tap(find.text('帮助'));
+    await tester.pumpAndSettle();
+    expect(find.text('帮助'), findsWidgets);
+    expect(
+      find.byKey(const Key('help-open-manual')),
+      findsOneWidget,
+      reason: '帮助页应有「查看完整手册」',
+    );
+
+    // 返回「我的」
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // ② 版本与反馈 → 关于页（有「开源许可」「第三方组件」，**没有**手册入口）
+    await tester.tap(find.text('版本与反馈'));
+    await tester.pumpAndSettle();
+    expect(find.text('开源许可'), findsOneWidget, reason: '应是关于页，不是帮助页');
+    expect(
+      find.byKey(const Key('help-open-manual')),
+      findsNothing,
+      reason: '进了帮助页就说明两个入口又指向同一处了',
+    );
+  });
   // ============================================ 三态条（B3b·§CA 裁定 ④）
 
   testWidgets('三态条：未注入 sync ⇒ 不显示（摆放层零依赖）', (WidgetTester tester) async {
@@ -443,9 +475,7 @@ void main() {
     );
   });
 
-  testWidgets('#24 N-e：业务拒绝透传主机原文（数字是唯一有用的信息）', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('#24 N-e：业务拒绝透传主机原文（数字是唯一有用的信息）', (WidgetTester tester) async {
     final MobileSyncService sync = MobileSyncService(
       mirrorPath: p.join(box.path, 'mirror', 'mirror.db'),
       pairingStore: PairingStore(File(p.join(box.path, 'pairing.json'))),
@@ -460,8 +490,7 @@ void main() {
       ).withLastSyncAt(DateTime.now().millisecondsSinceEpoch),
     );
     final SyncQueueDao dao = SyncQueueDao(sync.openMirror());
-    const String hostText =
-        '这次要退的数量超过了原单剩的（原单共 2、算上这次累计 3）。请把数量改小后再退。';
+    const String hostText = '这次要退的数量超过了原单剩的（原单共 2、算上这次累计 3）。请把数量改小后再退。';
     final SyncQueueEntry entry = dao.enqueue(
       SyncQueueEntry.create(
         SyncOperation(
