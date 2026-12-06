@@ -2076,6 +2076,55 @@ void main() {
       );
     });
 
+    // #55 复现（2026-12-06，用户裁定后落笔）：**期望**是「多轮之后三条都回」，
+    // 现状永远只回最新 2 条。这条用例就是那个差距的量尺；实现落地后去掉 skip。
+    test('#55：limit=2、3 条递增更新 ⇒ 多轮同步后三条都要拿回', () {
+      final String p = syncProduct(code: 'P9551');
+      final String party = syncParty();
+      syncPurchase(p, party, 1, 100);
+      syncPurchase(p, party, 1, 200);
+      syncPurchase(p, party, 1, 300);
+
+      final SyncPullResult first = server.pull();
+      final List<Map<String, Object?>> docs = first.entities[Schema.documents]!;
+      final List<String> ids = <String>[
+        for (final Map<String, Object?> d in docs) d['id']! as String,
+      ];
+      final int base = docs.first['updated_at']! as int;
+      for (int i = 0; i < ids.length; i++) {
+        db.raw.execute(
+          'UPDATE documents SET updated_at = ? WHERE id = ?',
+          <Object?>[base + 1000 * (i + 1), ids[i]],
+        );
+      }
+
+      final Set<String> got = <String>{};
+      // 客户端每轮都「重算窗口」地拉 5 轮（现状就这样重试）—— 队尾那条仍然缺。
+      for (int round = 0; round < 5; round++) {
+        final SyncPullResult page = server.pull(
+          stockSince: first.nextCursors[SyncCursorKeys.stock]!,
+          moneySince: first.nextCursors[SyncCursorKeys.money]!,
+          partySince: first.nextCursors[SyncCursorKeys.party]!,
+          settleSince: first.nextCursors[SyncCursorKeys.settle]!,
+          docSince: first.nextCursors[SyncCursorKeys.doc]!,
+          productsSince: first.nextCursors[SyncCursorKeys.products]!,
+          partiesSince: first.nextCursors[SyncCursorKeys.parties]!,
+          accountsSince: first.nextCursors[SyncCursorKeys.accounts]!,
+          docUpdatedSince: 0,
+          limit: 2,
+        );
+        for (final Map<String, Object?> d in page.entities[Schema.documents]!) {
+          got.add(d['id']! as String);
+        }
+      }
+
+      expect(
+        got,
+        containsAll(ids),
+        reason: '三条更新都必须能拉回；现在最旧那条永远排在第 limit+1 位',
+      );
+    }, skip: '#55：等实现「旧式窗口续页」（红测试，实现落地后去 skip）');
+
     // #55（2026-11-19 登记，**未修，等裁定**）：上面那条用例的收尾写的是
     // 「最旧的那条本轮让位（**下一次同步窗口会覆盖它**）」—— 这句话不成立。
     //
