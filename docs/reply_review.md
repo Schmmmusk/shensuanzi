@@ -25461,3 +25461,27 @@ root `flutter test` **733** · core `dart test` **930**（+7）· host **257** �
 `http_server_test` 的响应键断言（已核对：空库不产生 `doc_window`，无需改）·
 双端真机联调（旧 App 连新电脑：看是否多拉几页后完整）· 六项验收报告。
 
+---
+
+### 一百八十八、2026-12-06 **#55 六项验收报告 + 真机降级受阻**
+
+#### ① 报告
+
+已出 `docs/20261206-#55-旧式窗口续页-验收报告.md`（用户 `reply.md` §八 六项：改动清单 /
+兼容矩阵 / 原用例结果 / 新增测试数 / 四套门禁 / 旧主机退化行为）。
+
+#### ② 真机联调被 Android 挡住（如实记录）
+
+`adb install -r -d shensuanzi-0.6.5-android-app-arm64-release.apk`：
+`INSTALL_FAILED_VERSION_DOWNGRADE: update version code 9 is older than current 2018`。
+`-d` 只对 debuggable 包放行 ⇒ **要装旧 release 包必须先卸载**，代价是丢配对与本地镜像
+（需重扫两次二维码：装旧包一次、验完装回新包一次）。
+
+**当前证据等级**：协议级已足够（主机 #55 用例第 2 页起不带 `doc_updated_since`，
+与旧客户端行为一致；客户端 B1/B3 证明只靠 `next_cursors` 就能续）。
+真机旧包验证**等用户决定**是否接受卸载。
+
+#### ③ 门禁
+
+root 733 / core 930 / host 257 / app 549 / analyze 0。
+
