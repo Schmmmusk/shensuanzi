@@ -496,6 +496,27 @@ Response: {
 
 `has_more` 为真时继续拉取。达到单次页数上限或传输失败后，保留上次成功同步时间。重启后从镜像中已提交的游标继续。旧主机使用 `doc_updated_since` 和 `doc_window_truncated`；若其窗口截断，客户端提示更新主机并保留检查点。
 
+**旧式更新窗口的续页（`doc_window`，2026-12-06）**
+
+没有 `doc_updates` 游标的老客户端仍走 `doc_updated_since` 这条旧路。旧实现只取「最新 `limit` 条」，
+`doc_window_truncated` 只说没拿全、不给出处 ⇒ 忙店队尾那条**永久落后**。现在旧路同样**可续页**：
+
+| 请求 / 返回 | 含义 |
+| --- | --- |
+| 请求 `doc_updated_since=<毫秒>`（仅第一页） | 本轮窗口下界；主机同时固定本轮上界（`now`） |
+| `next_cursors.doc_window = <上界>/<下界>/<时间戳>\|<id>` | 还有更旧的更新。**原样回传**即可继续（游标自带下界，第二页起不必再发 `doc_updated_since`） |
+| `next_cursors.doc_window = complete/<上界>/<下界>` | 本轮窗口读完 |
+
+- **窗口预算独立**：窗口行不占主单分页的 `limit`，因此同一响应里 `documents` 可能超过 `limit`；
+  客户端按单据 ID 幂等 upsert。
+- **`has_more` 覆盖两条流**：窗口没读完时主机置 `has_more = true`，客户端（含不认识该字段的老客户端）
+  会继续拉；窗口读完那一页才置 `doc_window_truncated = false`（此前不允许清队列）。
+- **新一轮的起点**：`doc_window = complete/…` **且本次请求带 `doc_updated_since`** ⇒ 开新一轮
+  （上界取现在；下界取 `min(上轮上界 − 1 天, 本次 doc_updated_since)`，与 `doc_updates` 同一重叠规则）；
+  **不带** `doc_updated_since`（同一轮里其它分页实体还没拉完）⇒ **保持完成，不重扫**。
+- 老客户端**零改动**即可获得完整回填：它把游标表整份回传，循环只看 `has_more`。
+- 新客户端优先走 `doc_updates`；`doc_window` 只在其缺失时才有意义。
+
 已推送单据在镜像对账后移出队列。无论队列条目是否仍在，手机估算库存只叠加该单、该商品尚未进入权威库存流水的数量。分多页抵达的流水按实到数量抵扣。
 
 ### 8.3 主数据接口

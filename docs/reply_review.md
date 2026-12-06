@@ -25367,3 +25367,51 @@ C3 ① 收款找零 / C3 ② 手机建档 —— **全部通过**。手机端 A0
 
 `analyze 0` · root **733** · core **923**。
 
+---
+
+### 一百八十六、2026-12-06 **#55 阶段 A 落地：旧式更新窗口续页（主机侧）**
+
+用户裁定开工（`docs/reply.md` 三处细化 + 状态机两问），阶段 A 完成。
+
+#### ① 改了什么
+
+| 文件 | 改动 |
+|---|---|
+| `packages/shensuanzi_core/lib/src/sync/sync_pull.dart` | 新增游标键 `docWindow = 'doc_window'`（与 `docUpdates` 同型：可选能力，不进 `all`） |
+| `packages/shensuanzi_host/lib/src/sync_server.dart` | `pull(..., String? docWindow)`；**重写旧式分支**：复合游标续页、窗口预算独立、`has_more` 驱动、`complete` 生命周期、明细补齐、按 id 去重 |
+| `packages/shensuanzi_host/lib/src/http_server.dart` | 透传 `doc_window` 查询参数 |
+| `docs/sync_protocol.md` §8.2 | 增补 `doc_window` 语义、预算独立、`has_more` 覆盖两流、新一轮规则 |
+
+**没动的**：`doc_updates` 全路径、主分页 `created_at` 游标、schema（无迁移）、主数据分页。
+
+#### ② 状态机（用户 reply.md 两问的落地）
+
+- `complete/…` **且**本次带 `doc_updated_since` ⇒ 开新窗：上界=现在，下界=`min(上轮上界−1 天, 本次 since)`，并保底不晚于上一轮；
+- `complete/…` **且不带**（同一轮里其它分页实体没拉完）⇒ 保持完成、**不重扫**；
+- 首轮与续页都向**更旧**翻（`DESC`），游标 `<上界>/<下界>/<时间戳>|<id>`，同毫秒靠 id 推进。
+
+#### ③ 测试（主机 92 条，新增 8 条，全部实跑）
+
+| 用例 | 结果 |
+|---|---|
+| #55：limit=2、3 条递增更新 ⇒ 按游标多页拉完，三条全回（原为**红**） | ✅ |
+| #55-B：同毫秒多条 ⇒ 不漏/不重/不死循环 | ✅ |
+| #55-C：窗口带出的主单有完整明细 | ✅ |
+| #55-D：主分页占满 `limit` ⇒ 窗口仍独立推进（`documents` 可 > limit） | ✅ |
+| #55-E：`complete` 且本轮（无 since）⇒ 不重开窗 | ✅ |
+| #55-F：`complete` + since ⇒ 开新窗，完成后的新修改能被找到 | ✅ |
+| #55-G：本轮 `upper` 之后的新更新不进本轮 | ✅ |
+| #55-H：limit=20、**405 条**更新真遍历所有页，id 集合完整 | ✅ |
+
+#### ④ 门禁
+
+`host dart test` **257**（+8）· `core dart test` **923** · root `flutter test` **733** ·
+`dart analyze`（host / 根）**0**。
+
+#### ⑤ 还没做的（阶段 B/C）
+
+- **B**：客户端续页循环（新流）+ 队列闸门按「两流皆完成」+ 旧主机退化提示 + 客户端 7 条用例；
+- **C**：`http_server_test` 响应键断言（若需）、真机双端联调、六项验收报告。
+- 注：旧式窗口的续页目前对**旧客户端**即生效（它整份回传游标 + 只看 `has_more`），
+  但客户端侧「两流皆完成才清队列」的严格闸门属于 B 期。
+

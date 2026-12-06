@@ -838,6 +838,9 @@ class SyncServer {
     int limit = defaultPullLimit,
     int? docUpdatedSince,
     String? docUpdates,
+
+    /// 旧式窗口的续页游标（提案 70）；缺省 = 本轮第一页。
+    String? docWindow,
     int? updatedThrough,
   }) {
     final Map<String, List<Map<String, Object?>>> entities =
@@ -955,55 +958,136 @@ class SyncServer {
           completedWindow = '$upper';
         }
       }
-    } else if (docUpdatedSince != null) {
-      final Set<String> mainIds = <String>{
-        for (final Map<String, Object?> doc in pageDocs) doc['id']! as String,
-      };
-      // P0-3（业务审查 §3.1）：**降序取 + 内存反转**。
-      // 升序 + LIMIT 取的是窗口里**最旧**的 N 条 —— 忙店（一周动过
-      // ≥ limit 张单）最新的收款 / 签收状态**永远排在队尾**补不进来，
-      // 手机显示旧欠款态 ⇒ 重复催款 / 重复收款。降序保证「最新的先带上」，
-      // 反转回来只是维持数组的升序旧约（客户端按 id 幂等 upsert，
-      // 顺序本来不影响正确性，保持一致少意外）。
-      final List<Map<String, Object?>> windowDesc = _select(
-        'SELECT * FROM ${Schema.documents} WHERE updated_at > ? '
-        'ORDER BY updated_at DESC, id DESC LIMIT ?',
-        <Object?>[docUpdatedSince, limit],
-      );
-      final List<Map<String, Object?>> window = windowDesc.reversed.toList();
-      // P0-3：窗口原始行数取满一页 ⇒ 窗口里动过的单比一页能带的多，
-      // **最新的更新没带全**。置 `doc_window_truncated` 让客户端**推迟清队列**
-      // （整轮拉到 `has_more == false` 也不清 —— 还没见到主机最新状态）。
-      // ⚠️ 取满**不置** `has_more`：窗口是补齐不是分页（见下）。
-      windowTruncated = window.length >= limit;
-      // ⚠️ **窗口取满不置 `has_more`**：它是「尽力而为的补齐」，不是协议分页。
-      // 客户端每轮同步都重算窗口（`现在 − 窗口长度`），这次没带上的下一次会带上；
-      // 若在这里置 `has_more`，一周内动过「≥ limit 张单」的店会**每次同步都
-      // 拉不完**（而主分页其实早就拉到底了）—— 那是假信号。
-      final List<Map<String, Object?>> fresh = <Map<String, Object?>>[
-        for (final Map<String, Object?> row in window)
-          if (!mainIds.contains(row['id'])) row,
-      ];
-      // 上限内合并：主分页优先，窗口行补在后面（超出的留给下一轮同步）
-      final int room = limit - pageDocs.length;
-      windowTruncated |= fresh.length > room;
-      if (room > 0 && fresh.isNotEmpty) {
-        final int take = fresh.length <= room ? fresh.length : room;
-        final List<Map<String, Object?>> added = fresh.sublist(0, take);
-        pageDocs.addAll(added);
-        // P2 #11（2026-10-24，业务审查 §3.7）：**窗口并进来的主单要补明细**。
-        // `document_lines` 没有独立游标（明细只跟着主分页走），窗口里的单
-        // 若只并主单不并明细，客户端会永久缺行 —— 点开是一张**空单**
-        // （明细永远拉不到，除非这单再次被主分页扫到）。
-        entities[Schema.documentLines] = <Map<String, Object?>>[
-          ...entities[Schema.documentLines]!,
-          ..._linesOf(<String>[
-            for (final Map<String, Object?> row in added) row['id']! as String,
-          ]),
+    } else if (docUpdatedSince != null || (docWindow ?? '').isNotEmpty) {
+      // ============================================================
+      // 旧式更新窗口（`doc_updated_since`）—— 2026-12-06 加**续页**（提案 70）
+      //
+      // 修的是什么：旧实现在这里只取「最新 limit 条」，`doc_window_truncated`
+      // 只说「没拿全」、不给出处 ⇒ 忙店队尾那条永远排在第 limit+1 位补不回来。
+      //
+      // 谁在用：**旧客户端 + 新主机**（新客户端第一页就带 `doc_updates`，
+      // 走上面那条分支，根本到不了这里）。旧客户端会把它从 `next_cursors`
+      // 读到的所有游标**原样回传**，循环只看 `has_more` —— 所以：
+      //   · 窗口没读完 ⇒ 置 `has_more = true`（它自己会再拉一页）
+      //   · 游标里带 `floor`（它第二页起不再发 `doc_updated_since`）
+      //
+      // 游标状态机（与 `doc_updates` 同形，用户 2026-12-06 reply.md §一）：
+      //   缺省/`start`            → 新一轮：upper = 现在（固定），floor = doc_updated_since
+      //   `<upper>/<floor>/<c>`   → 续页：向更旧的记录翻
+      //   `complete/<upper>/<floor>`
+      //       带 `doc_updated_since` ⇒ 新一轮（上一轮已读完，重新开窗）
+      //       不带                  ⇒ **仍在本轮**（主分页还没拉完）⇒ 保持完成，不重扫
+      // ============================================================
+      final int windowLimit = limit; // 窗口预算独立，不再 `limit - pageDocs.length`
+      int upper;
+      int floor;
+      SyncCursor? after;
+      String? completedWindow;
+      bool windowDone = false;
+
+      final String wire = docWindow ?? '';
+      if (wire.isEmpty || wire == 'start') {
+        upper = updatedThrough ?? DateTime.now().millisecondsSinceEpoch;
+        floor = docUpdatedSince ?? 0;
+      } else if (wire.startsWith('complete/')) {
+        final List<String> parts = wire.split('/');
+        if (parts.length < 3) {
+          throw const FormatException('单据更新窗口游标无效');
+        }
+        final int prevUpper = int.parse(parts[1]);
+        final int prevFloor = int.parse(parts[2]);
+        if (docUpdatedSince == null) {
+          // 同一轮里的后续分页请求（主分页/主数据还没完）⇒ **不重开窗**
+          // （用户 reply.md：否则窗口会被反复重扫，单次同步收敛不了）
+          upper = prevUpper;
+          floor = prevFloor;
+          completedWindow = '$prevUpper/$prevFloor';
+          windowDone = true;
+        } else {
+          // 新一轮：上界取「现在」，下界取 `min(上轮 upper − 1 天, 本轮 doc_updated_since)`
+          // —— 复用 `doc_updates` 的重叠规则，**不永久沿用最初的 floor**
+          // （离线很久后 floor 会一直停在很久以前，每轮重复扫长历史）
+          upper = updatedThrough ?? DateTime.now().millisecondsSinceEpoch;
+          final int overlap =
+              prevUpper - const Duration(days: 1).inMilliseconds;
+          floor = docUpdatedSince < overlap ? docUpdatedSince : overlap;
+          if (prevFloor < floor) floor = prevFloor; // 保底：不比上一轮更晚
+        }
+      } else {
+        final List<String> parts = wire.split('/');
+        if (parts.length < 3) {
+          throw const FormatException('单据更新窗口游标无效');
+        }
+        upper = int.parse(parts[0]);
+        floor = int.parse(parts[1]);
+        after = SyncCursor.parse(parts.sublist(2).join('/'));
+      }
+
+      if (!windowDone) {
+        // 首轮/续页都向**更旧**翻（DESC）。多取一条判断「还有没有更旧的」。
+        final List<Map<String, Object?>> rows = after == null
+            ? _select(
+                'SELECT * FROM ${Schema.documents} '
+                'WHERE updated_at > ? AND updated_at <= ? '
+                'ORDER BY updated_at DESC, id DESC LIMIT ?',
+                <Object?>[floor, upper, windowLimit + 1],
+              )
+            : _select(
+                'SELECT * FROM ${Schema.documents} '
+                'WHERE updated_at > ? AND updated_at <= ? '
+                'AND (updated_at < ? OR (updated_at = ? AND id < ?)) '
+                'ORDER BY updated_at DESC, id DESC LIMIT ?',
+                <Object?>[
+                  floor,
+                  upper,
+                  after.stamp,
+                  after.stamp,
+                  after.id,
+                  windowLimit + 1,
+                ],
+              );
+        final bool more = rows.length > windowLimit;
+        final List<Map<String, Object?>> page = more
+            ? rows.sublist(0, windowLimit)
+            : rows;
+
+        // 与主分页按 id 去重（主分页优先，窗口行补在后面）
+        final Set<String> mainIds = <String>{
+          for (final Map<String, Object?> doc in pageDocs) doc['id']! as String,
+        };
+        final List<Map<String, Object?>> added = <Map<String, Object?>>[
+          for (final Map<String, Object?> row in page)
+            if (!mainIds.contains(row['id']! as String)) row,
         ];
+        if (added.isNotEmpty) {
+          pageDocs.addAll(added);
+          // 窗口并进来的主单**必须补明细**（否则点开是空单）
+          entities[Schema.documentLines] = <Map<String, Object?>>[
+            ...entities[Schema.documentLines]!,
+            ..._linesOf(<String>[
+              for (final Map<String, Object?> row in added)
+                row['id']! as String,
+            ]),
+          ];
+        }
+
+        if (more) {
+          final Map<String, Object?> last = page.last;
+          final SyncCursor cursor = SyncCursor(
+            last['updated_at'] as int,
+            last['id'] as String,
+          );
+          windowTruncated = true; // 客户端据此「不许清队列」
+          hasMore = true; // 旧客户端据此**继续拉**（这是续页的动力）
+          next[SyncCursorKeys.docWindow] = '$upper/$floor/${cursor.wire}';
+        } else {
+          completedWindow = '$upper/$floor';
+        }
+      }
+      if (completedWindow != null) {
+        next[SyncCursorKeys.docWindow] = 'complete/$completedWindow';
       }
     }
-
     // 主数据（R-13 方案 A）：软删行**照常返回**（客户端据此在本地标记删除），
     // 列**全给** —— 客户端要 `sync_version` 做下次更新的 `base_version`、
     // 要 `updated_at` 做游标。这里不筛选 `is_active`，是刻意的。

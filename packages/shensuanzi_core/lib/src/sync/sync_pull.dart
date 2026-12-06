@@ -26,6 +26,13 @@ class SyncCursorKeys {
   /// 可选能力。游标包含主机快照上界，独立于单据创建顺序。
   static const String docUpdates = 'doc_updates';
 
+  /// **旧式更新窗口的续页游标**（2026-12-06，提案 70 / 用户 reply.md）。
+  ///
+  /// 只在主机进入**旧式窗口分支**（请求没有 `doc_updates`）时出现。
+  /// wire 形如 `<upper>/<floor>/<stamp>|<id>`；`complete/<upper>/<floor>` = 本轮读完。
+  /// 旧客户端**无需认识它**：它把游标表整份回传，主机据此续页（提案 §8.1）。
+  static const String docWindow = 'doc_window';
+
   // ---- 主数据：一律 (updated_at, id)
   static const String products = 'products_since';
   static const String parties = 'parties_since';

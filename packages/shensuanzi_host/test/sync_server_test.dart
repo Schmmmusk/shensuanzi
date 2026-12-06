@@ -2068,7 +2068,11 @@ void main() {
       };
       expect(got, contains(ids[2]), reason: 'P0-3：最新动过的那张单必须在 —— 升序取法会把它挤掉');
       expect(got, contains(ids[1]), reason: '次新的补上（最新的两条进窗口）');
-      expect(got, isNot(contains(ids[0])), reason: '最旧的那条本轮让位（下一次同步窗口会覆盖它）');
+      expect(
+        got,
+        isNot(contains(ids[0])),
+        reason: '第一页只给最新两条；更旧的由**续页游标**接着取（不再靠下一轮重扫）',
+      );
       expect(
         page.docWindowTruncated,
         isTrue,
@@ -2076,9 +2080,10 @@ void main() {
       );
     });
 
-    // #55 复现（2026-12-06，用户裁定后落笔）：**期望**是「多轮之后三条都回」，
-    // 现状永远只回最新 2 条。这条用例就是那个差距的量尺；实现落地后去掉 skip。
-    test('#55：limit=2、3 条递增更新 ⇒ 多轮同步后三条都要拿回', () {
+    // #55（2026-12-06 修）：旧式窗口**续页**。原实现只给「最新 limit 条」，
+    // 队尾永远排在第 limit+1 位；现在主机给复合游标 `upper/floor/stamp|id`，
+    // 并由 `has_more` 驱动客户端继续拉（旧客户端无需认识该字段，它整份回传游标表）。
+    test('#55：limit=2、3 条递增更新 ⇒ 按续页游标多页拉完，三条全回', () {
       final String p = syncProduct(code: 'P9551');
       final String party = syncParty();
       syncPurchase(p, party, 1, 100);
@@ -2099,9 +2104,29 @@ void main() {
       }
 
       final Set<String> got = <String>{};
-      // 客户端每轮都「重算窗口」地拉 5 轮（现状就这样重试）—— 队尾那条仍然缺。
-      for (int round = 0; round < 5; round++) {
-        final SyncPullResult page = server.pull(
+      SyncPullResult page = server.pull(
+        stockSince: first.nextCursors[SyncCursorKeys.stock]!,
+        moneySince: first.nextCursors[SyncCursorKeys.money]!,
+        partySince: first.nextCursors[SyncCursorKeys.party]!,
+        settleSince: first.nextCursors[SyncCursorKeys.settle]!,
+        docSince: first.nextCursors[SyncCursorKeys.doc]!,
+        productsSince: first.nextCursors[SyncCursorKeys.products]!,
+        partiesSince: first.nextCursors[SyncCursorKeys.parties]!,
+        accountsSince: first.nextCursors[SyncCursorKeys.accounts]!,
+        docUpdatedSince: 0,
+        limit: 2,
+      );
+      int pages = 1;
+      for (;;) {
+        for (final Map<String, Object?> d in page.entities[Schema.documents]!) {
+          got.add(d['id']! as String);
+        }
+        final String? cursor = page.nextCursors[SyncCursorKeys.docWindow];
+        expect(cursor, isNotNull, reason: '旧式窗口必须回一个续页游标');
+        if (cursor!.startsWith('complete/')) break;
+        expect(page.hasMore, isTrue, reason: '窗口没读完 ⇒ has_more 驱动客户端继续');
+        expect(page.docWindowTruncated, isTrue);
+        page = server.pull(
           stockSince: first.nextCursors[SyncCursorKeys.stock]!,
           moneySince: first.nextCursors[SyncCursorKeys.money]!,
           partySince: first.nextCursors[SyncCursorKeys.party]!,
@@ -2110,20 +2135,251 @@ void main() {
           productsSince: first.nextCursors[SyncCursorKeys.products]!,
           partiesSince: first.nextCursors[SyncCursorKeys.parties]!,
           accountsSince: first.nextCursors[SyncCursorKeys.accounts]!,
-          docUpdatedSince: 0,
+          // 第 2 页起**不再带** doc_updated_since（旧客户端就是这样）
+          docWindow: cursor,
           limit: 2,
         );
+        pages++;
+        expect(pages, lessThan(10), reason: '不能死循环');
+      }
+      expect(got, containsAll(ids), reason: '三条必须全回');
+      expect(got.length, ids.length, reason: '不许重复');
+      expect(page.docWindowTruncated, isFalse, reason: '本轮读完 ⇒ 允许清队列');
+    });
+
+    // ---- 阶段 A 其余用例（用户 reply.md §七·主机 1-7 + 状态机两条）----
+
+    /// 把窗口里的单据 create 好，统一挪到「递增的 updated_at」，并返回 id 列表。
+    List<String> bumpThree() {
+      final String p = syncProduct(code: 'P9560');
+      final String party = syncParty();
+      syncPurchase(p, party, 1, 100);
+      syncPurchase(p, party, 1, 200);
+      syncPurchase(p, party, 1, 300);
+      final List<Map<String, Object?>> docs = server
+          .pull()
+          .entities[Schema.documents]!;
+      final List<String> ids = <String>[
+        for (final Map<String, Object?> d in docs) d['id']! as String,
+      ];
+      final int base = docs.first['updated_at']! as int;
+      for (int i = 0; i < ids.length; i++) {
+        db.raw.execute(
+          'UPDATE documents SET updated_at = ? WHERE id = ?',
+          <Object?>[base + 1000 * (i + 1), ids[i]],
+        );
+      }
+      return ids;
+    }
+
+    SyncPullResult pageAt(
+      SyncPullResult first,
+      String? cursor, {
+      int limit = 2,
+      int? since = 0,
+    }) => server.pull(
+      stockSince: first.nextCursors[SyncCursorKeys.stock]!,
+      moneySince: first.nextCursors[SyncCursorKeys.money]!,
+      partySince: first.nextCursors[SyncCursorKeys.party]!,
+      settleSince: first.nextCursors[SyncCursorKeys.settle]!,
+      docSince: first.nextCursors[SyncCursorKeys.doc]!,
+      productsSince: first.nextCursors[SyncCursorKeys.products]!,
+      partiesSince: first.nextCursors[SyncCursorKeys.parties]!,
+      accountsSince: first.nextCursors[SyncCursorKeys.accounts]!,
+      docUpdatedSince: cursor == null ? 0 : since,
+      docWindow: cursor,
+      limit: limit,
+    );
+
+    test('#55-B：同毫秒多条 ⇒ 复合游标不漏、不重、不死循环', () {
+      final List<String> ids = bumpThree();
+      final int stamp =
+          (db.raw
+                  .select('SELECT updated_at FROM documents LIMIT 1')
+                  .first['updated_at']!
+              as int);
+      // 三条**完全同一毫秒** —— 游标只带时间戳就会漏或死循环
+      db.raw.execute('UPDATE documents SET updated_at = ?', <Object?>[stamp]);
+
+      final SyncPullResult first = server.pull();
+      final Set<String> got = <String>{};
+      SyncPullResult page = pageAt(first, null);
+      int pages = 0;
+      for (;;) {
+        got.addAll(<String>[
+          for (final Map<String, Object?> d in page.entities[Schema.documents]!)
+            d['id']! as String,
+        ]);
+        final String cursor = page.nextCursors[SyncCursorKeys.docWindow]!;
+        if (cursor.startsWith('complete/')) break;
+        page = pageAt(first, cursor);
+        pages++;
+        expect(pages, lessThan(10), reason: '同毫秒必须靠 id 推进，否则死循环');
+      }
+      expect(got, containsAll(ids));
+      expect(got.length, ids.length, reason: '同毫秒不许重复');
+    });
+
+    test('#55-C：窗口带出的主单必须有完整明细', () {
+      bumpThree();
+      final SyncPullResult first = server.pull();
+      // 主分页已到底 ⇒ 这一页只剩窗口行
+      final SyncPullResult page = pageAt(first, null);
+      expect(page.entities[Schema.documents], isNotEmpty);
+      final Set<String> windowIds = <String>{
+        for (final Map<String, Object?> d in page.entities[Schema.documents]!)
+          d['id']! as String,
+      };
+      final List<Map<String, Object?>> lines =
+          page.entities[Schema.documentLines]!;
+      expect(
+        lines.where(
+          (Map<String, Object?> l) => windowIds.contains(l['document_id']),
+        ),
+        hasLength(windowIds.length),
+        reason: '窗口并进来的主单必须带明细，否则点开是空单',
+      );
+    });
+
+    test('#55-D：主分页占满 limit ⇒ 窗口仍独立推进（允许 documents 超过 limit）', () {
+      bumpThree();
+      // limit=2：主分页本来就要 2 条，窗口另有 2 条 ⇒ 合并后可 > limit
+      final SyncPullResult page = server.pull(limit: 2, docUpdatedSince: 0);
+      expect(
+        page.entities[Schema.documents]!.length,
+        greaterThan(2),
+        reason: '窗口预算不再受主分页剩余空间限制',
+      );
+      expect(
+        page.nextCursors[SyncCursorKeys.docWindow],
+        isNotNull,
+        reason: '窗口必须自己推进',
+      );
+    });
+
+    test('#55-E：complete 且**本轮**（无 doc_updated_since）⇒ 不重开窗', () {
+      bumpThree();
+      final SyncPullResult first = server.pull();
+      SyncPullResult page = pageAt(first, null);
+      String cursor = page.nextCursors[SyncCursorKeys.docWindow]!;
+      int guard = 0;
+      while (!cursor.startsWith('complete/')) {
+        page = pageAt(first, cursor, since: null);
+        cursor = page.nextCursors[SyncCursorKeys.docWindow]!;
+        expect(guard++, lessThan(10));
+      }
+
+      // 同一轮里的后续分页请求（主数据还没完）：不带 doc_updated_since
+      final SyncPullResult later = pageAt(first, cursor, since: null);
+      expect(
+        later.entities[Schema.documents],
+        isEmpty,
+        reason: '不许把刚读完的窗口重扫一遍',
+      );
+      expect(later.nextCursors[SyncCursorKeys.docWindow], cursor);
+      expect(later.hasMore, isFalse);
+    });
+
+    test('#55-F：complete + doc_updated_since ⇒ 开新窗，完成后的新修改能被找到', () {
+      final List<String> ids = bumpThree();
+      final SyncPullResult first = server.pull();
+      SyncPullResult page = pageAt(first, null);
+      String cursor = page.nextCursors[SyncCursorKeys.docWindow]!;
+      int guard = 0;
+      while (!cursor.startsWith('complete/')) {
+        page = pageAt(first, cursor, since: null);
+        cursor = page.nextCursors[SyncCursorKeys.docWindow]!;
+        expect(guard++, lessThan(10));
+      }
+
+      // 完成后发生的新修改（用**现在**：新一轮的 upper 也是「现在」，取上界内）
+      final int later = DateTime.now().millisecondsSinceEpoch;
+      db.raw.execute(
+        'UPDATE documents SET updated_at = ? WHERE id = ?',
+        <Object?>[later, ids.first],
+      );
+
+      // 新一轮：**带** doc_updated_since
+      final SyncPullResult nextRound = pageAt(
+        first,
+        cursor,
+        since: later - 60000,
+      );
+      final Set<String> got = <String>{
+        for (final Map<String, Object?> d
+            in nextRound.entities[Schema.documents]!)
+          d['id']! as String,
+      };
+      expect(got, contains(ids.first), reason: '新一轮要找到完成后发生的修改');
+    });
+
+    test('#55-H：limit=20、400+ 条更新 ⇒ 真正遍历所有页，id 集合完整', () {
+      final String p = syncProduct(code: 'P9570');
+      final String party = syncParty();
+      for (int i = 0; i < 405; i++) {
+        syncPurchase(p, party, 1, 100 + i);
+      }
+      final SyncPullResult first = server.pull(limit: 500);
+      final List<Map<String, Object?>> docs = first.entities[Schema.documents]!;
+      expect(docs.length, greaterThanOrEqualTo(405));
+      final List<String> ids = <String>[
+        for (final Map<String, Object?> d in docs) d['id']! as String,
+      ];
+      final int base = docs.first['updated_at']! as int;
+      for (int i = 0; i < ids.length; i++) {
+        db.raw.execute(
+          'UPDATE documents SET updated_at = ? WHERE id = ?',
+          <Object?>[base + i + 1, ids[i]],
+        );
+      }
+
+      final Set<String> got = <String>{};
+      SyncPullResult page = pageAt(first, null, limit: 20);
+      int pages = 0;
+      for (;;) {
         for (final Map<String, Object?> d in page.entities[Schema.documents]!) {
           got.add(d['id']! as String);
         }
+        final String cursor = page.nextCursors[SyncCursorKeys.docWindow]!;
+        if (cursor.startsWith('complete/')) break;
+        page = pageAt(first, cursor, limit: 20, since: null);
+        pages++;
+        expect(pages, lessThan(100), reason: '不死循环');
       }
+      expect(got.length, ids.length, reason: '400+ 条必须一网打尽，不许只回最新 20 条');
+      expect(got, containsAll(ids));
+    });
 
-      expect(
-        got,
-        containsAll(ids),
-        reason: '三条更新都必须能拉回；现在最旧那条永远排在第 limit+1 位',
+    test('#55-G：本轮 upper 之后的新更新不改变当前续页边界（下一轮才带来）', () {
+      final List<String> ids = bumpThree();
+      final SyncPullResult first = server.pull();
+      final int upper = DateTime.now().millisecondsSinceEpoch;
+      final SyncPullResult page = server.pull(
+        stockSince: first.nextCursors[SyncCursorKeys.stock]!,
+        moneySince: first.nextCursors[SyncCursorKeys.money]!,
+        partySince: first.nextCursors[SyncCursorKeys.party]!,
+        settleSince: first.nextCursors[SyncCursorKeys.settle]!,
+        docSince: first.nextCursors[SyncCursorKeys.doc]!,
+        productsSince: first.nextCursors[SyncCursorKeys.products]!,
+        partiesSince: first.nextCursors[SyncCursorKeys.parties]!,
+        accountsSince: first.nextCursors[SyncCursorKeys.accounts]!,
+        docUpdatedSince: 0,
+        updatedThrough: upper,
+        limit: 2,
       );
-    }, skip: '#55：等实现「旧式窗口续页」（红测试，实现落地后去 skip）');
+      final String cursor = page.nextCursors[SyncCursorKeys.docWindow]!;
+      // 增加一条「晚于 upper」的更新
+      db.raw.execute(
+        'UPDATE documents SET updated_at = ? WHERE id = ?',
+        <Object?>[upper + 10000, ids.last],
+      );
+      final SyncPullResult rest = pageAt(first, cursor);
+      final Set<String> got = <String>{
+        for (final Map<String, Object?> d in rest.entities[Schema.documents]!)
+          d['id']! as String,
+      };
+      expect(got, isNot(contains(ids.last)), reason: '本轮边界之后的不属于本轮');
+    });
 
     // #55（2026-11-19 登记，**未修，等裁定**）：上面那条用例的收尾写的是
     // 「最旧的那条本轮让位（**下一次同步窗口会覆盖它**）」—— 这句话不成立。

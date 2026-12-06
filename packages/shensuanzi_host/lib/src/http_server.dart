@@ -394,6 +394,8 @@ class _HostRoutes {
               // 动过的主单（签收 / 拒收 / 收款的状态变化）。缺省不传 = 旧行为。
               docUpdatedSince: int.tryParse(q['doc_updated_since'] ?? ''),
               docUpdates: q[SyncCursorKeys.docUpdates],
+              // 旧式窗口续页游标（提案 70）：旧客户端把它当普通游标原样回传
+              docWindow: q[SyncCursorKeys.docWindow],
               updatedThrough: clock(),
             )
             .toJson(),
