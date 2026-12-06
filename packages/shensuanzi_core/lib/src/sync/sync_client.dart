@@ -556,7 +556,11 @@ class SyncClient {
     // 所以它只可能在第一页为真； 一旦为真，本轮（哪怕后面的页把
     // `has_more` 拉成 false）也**不许清队列** —— 主机最新状态还没带全。
     bool windowTruncated = false;
-    while (hasMore) {
+    // #55 B 期：窗口这一条流是否完成。主机在窗口没读完时会置 `has_more`，
+    // 但**不能只靠它** —— 语义上分开记，撞上 `maxPullPages` 时也如实报告。
+    bool windowDone = true;
+    bool sawWindowCursor = false;
+    while (hasMore || !windowDone) {
       final SyncPullReport page = await _pullPage(
         limit: limit,
         firstPage: pages == 0,
@@ -567,6 +571,8 @@ class SyncClient {
       pages++;
       hasMore = page.hasMore;
       windowTruncated |= page.docWindowTruncated;
+      windowDone = page.windowDone;
+      sawWindowCursor |= page.sawWindowCursor;
       cleared += page.confirmedQueueEntries;
       page.entities.forEach((String entity, int count) {
         totals[entity] = (totals[entity] ?? 0) + count;
@@ -586,6 +592,10 @@ class SyncClient {
       pages: pages,
       hasMore: hasMore,
       docWindowTruncated: windowTruncated,
+      windowDone: windowDone,
+      sawWindowCursor: sawWindowCursor,
+      // 旧主机 + 截断 ⇒ 它没有续页能力，客户端**补不回来** ⇒ 上层据此提示升级
+      windowIncomplete: windowTruncated && !sawWindowCursor,
     );
   }
 
@@ -660,6 +670,14 @@ class SyncClient {
       _jsonBody(response.body),
     );
 
+    // #55 B 期（2026-12-06）：窗口这条流自己的完成标志与能力标志。
+    // 判据是**主机给的游标**，不是本地猜：`complete/…` = 本轮读完；
+    // 没有这个键 = 主机不支持续页（旧主机）。
+    final String? windowCursor = result.nextCursors[SyncCursorKeys.docWindow];
+    final bool windowDone =
+        windowCursor == null || windowCursor.startsWith('complete/');
+    final bool sawWindowCursor = windowCursor != null;
+
     int cleared = 0;
 
     db.transaction<void>(() {
@@ -686,7 +704,12 @@ class SyncClient {
       // `doc_window_truncated` = 主机最新的状态变更没带全；此刻清掉已 sent
       // 的条目等于谎报「已同步」。`suppressQueueClear` 管多页轮次：第一页
       // 截断 ⇒ 后面每页都知道（只有第一页带窗口，截断只可能在第一页发生）。
+      //
+      // 2026-12-06（#55 B 期）：闸门再写显式一条 —— **窗口自己得读完**。
+      // 判据 = `doc_window` 游标为 `complete/…`（或主机根本没给这个键）。
+      // 与 `has_more` 是**两条流各自的完成标志**，不能只看 `has_more`。
       if (!result.hasMore &&
+          windowDone &&
           !result.docWindowTruncated &&
           !suppressQueueClear) {
         cleared =
@@ -705,6 +728,8 @@ class SyncClient {
       pages: 1,
       hasMore: result.hasMore,
       docWindowTruncated: result.docWindowTruncated,
+      windowDone: windowDone,
+      sawWindowCursor: sawWindowCursor,
     );
   }
 
@@ -831,6 +856,9 @@ class SyncPullReport {
     this.pages = 1,
     this.hasMore = false,
     this.docWindowTruncated = false,
+    this.windowDone = true,
+    this.sawWindowCursor = false,
+    this.windowIncomplete = false,
   });
 
   /// 每个实体本次落库的行数（**本次 `pull` 全部页的合计**）
@@ -850,6 +878,17 @@ class SyncPullReport {
   /// 调用方**不许**在它为 `true` 时说「同步完成」—— 镜像只是部分权威，
   /// 库存 / 往来都是残缺的（2026-10-07 裁定，`docs/reply.md` §1）。
   final bool hasMore;
+
+  /// 本页的**更新窗口**是否已读完（`doc_window` 游标为 `complete/…`，或主机没给该键）。
+  /// 与 [hasMore] 并列：**两条流各自完成**，清队列要两者都成立。
+  final bool windowDone;
+
+  /// 主机这次有没有给 `doc_window`（= 支持旧式窗口续页）。
+  final bool sawWindowCursor;
+
+  /// **更新没同步全，而且回不来**：窗口截断 + 主机不支持续页（旧主机）。
+  /// 上层必须据此提示「升级电脑端」，**不许**显示「同步完成」（reply.md §六）。
+  final bool windowIncomplete;
 
   /// 「最近更新窗口」取满了（P0-3，2026-10-23）—— 主机**最新**的状态变更
   /// （收款 / 签收 / 拒收）没带全。为 `true` 时本轮**没有清理同步队列**：

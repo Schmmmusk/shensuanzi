@@ -824,6 +824,243 @@ void main() {
       );
     });
 
+    // ==================================== #55 B 期：旧式窗口续页（客户端侧）
+    //
+    // 客户端**不改循环主干**：主机把 `doc_window` 写进 `next_cursors`，
+    // 客户端整份回传（`cursors.getAll()` 展开进 query），`has_more` 驱动继续拉。
+    // 这里钉住「续页真的发生」「重启能续」「旧主机退化不谎报」。
+
+    String? windowOf(TransportRequest r) =>
+        r.uri.queryParameters[SyncCursorKeys.docWindow];
+
+    test('#55-B1：窗口续页 ⇒ 第二页请求带上游标，读完停在 complete', () async {
+      transport.replyJson(
+        pullBody(
+          documents: <Map<String, Object?>>[
+            docRow('d1', docNo: 'CG20261206-001'),
+          ],
+          cursors: <String, String>{SyncCursorKeys.docWindow: '1000/0/900|d1'},
+          hasMore: true,
+          docWindowTruncated: true,
+        ),
+      );
+      transport.replyJson(
+        pullBody(
+          documents: <Map<String, Object?>>[
+            docRow('d2', docNo: 'CG20261206-002'),
+          ],
+          cursors: <String, String>{
+            SyncCursorKeys.docWindow: 'complete/1000/0',
+          },
+        ),
+      );
+
+      final SyncPullReport report = await client.pull();
+
+      expect(transport.requests, hasLength(2), reason: 'has_more 驱动第二页');
+      expect(
+        windowOf(transport.requests[1]),
+        '1000/0/900|d1',
+        reason: '第二页必须把续页游标原样带回去',
+      );
+      expect(report.pages, 2);
+      expect(report.windowDone, isTrue);
+      expect(report.windowIncomplete, isFalse, reason: '有续页能力 ⇒ 不算残缺');
+    });
+
+    test('#55-B2：中途断网 ⇒ 重试从已提交的游标继续，不漏', () async {
+      transport.replyJson(
+        pullBody(
+          documents: <Map<String, Object?>>[
+            docRow('d1', docNo: 'CG20261206-001'),
+          ],
+          cursors: <String, String>{SyncCursorKeys.docWindow: '1000/0/900|d1'},
+          hasMore: true,
+          docWindowTruncated: true,
+        ),
+      );
+      transport.replyThrow(StateError('断网'));
+      await expectLater(client.pull(), throwsStateError);
+
+      // 重试：第一页就该从断点游标继续
+      transport.replyJson(
+        pullBody(
+          documents: <Map<String, Object?>>[
+            docRow('d2', docNo: 'CG20261206-002'),
+          ],
+          cursors: <String, String>{
+            SyncCursorKeys.docWindow: 'complete/1000/0',
+          },
+        ),
+      );
+      final SyncPullReport retry = await client.pull();
+      expect(
+        windowOf(transport.requests.last),
+        '1000/0/900|d1',
+        reason: '重试要接着断点，不许退回 start',
+      );
+      expect(retry.windowDone, isTrue);
+    });
+
+    test('#55-B3：重启（新实例、同一个库）⇒ 从持久化游标继续', () async {
+      transport.replyJson(
+        pullBody(
+          documents: <Map<String, Object?>>[
+            docRow('d1', docNo: 'CG20261206-001'),
+          ],
+          cursors: <String, String>{SyncCursorKeys.docWindow: '1000/0/900|d1'},
+          hasMore: true,
+          docWindowTruncated: true,
+        ),
+      );
+      transport.replyThrow(StateError('进程被杀'));
+      await expectLater(client.pull(), throwsStateError);
+
+      // 模拟重启：同一 db 新建 client
+      final FakeTransport t2 = FakeTransport();
+      final SyncClient revived = SyncClient(
+        db: db,
+        transport: t2,
+        baseUri: Uri.parse('http://127.0.0.1:17890'),
+        token: 'tok-abc',
+        clock: now,
+      );
+      t2.replyJson(
+        pullBody(
+          documents: <Map<String, Object?>>[
+            docRow('d2', docNo: 'CG20261206-002'),
+          ],
+          cursors: <String, String>{
+            SyncCursorKeys.docWindow: 'complete/1000/0',
+          },
+        ),
+      );
+      await revived.pull();
+      expect(
+        t2.last.uri.queryParameters[SyncCursorKeys.docWindow],
+        '1000/0/900|d1',
+        reason: '游标落库了 ⇒ 重启后能从断点继续',
+      );
+    });
+
+    test('#55-B4：同一页重复到达 ⇒ 镜像幂等（行数不变）', () async {
+      final Map<String, Object?> page = pullBody(
+        documents: <Map<String, Object?>>[
+          docRow('d1', docNo: 'CG20261206-001'),
+        ],
+        cursors: <String, String>{SyncCursorKeys.docWindow: 'complete/1000/0'},
+      );
+      transport.replyJson(page);
+      await client.pull();
+      transport.replyJson(page);
+      await client.pull();
+
+      final int rows =
+          db.raw.select('SELECT COUNT(*) AS n FROM documents').first['n']!
+              as int;
+      expect(rows, 1, reason: '重复页不许炸出两行');
+    });
+
+    test('#55-B5：回填未完成（truncated + 有游标）⇒ 不清队列、不谎报残缺', () async {
+      final SyncQueueEntry seen = client.queue.enqueue(
+        SyncQueueEntry.create(
+          SyncOperation(
+            entity: Schema.documents,
+            entityId: 'd1',
+            operation: SyncOpType.createDocument,
+          ),
+          now: now(),
+        ),
+      );
+      client.queue.markSent(seen.id);
+
+      transport.replyJson(
+        pullBody(
+          documents: <Map<String, Object?>>[
+            docRow('d1', docNo: 'CG20261206-001'),
+          ],
+          cursors: <String, String>{SyncCursorKeys.docWindow: '1000/0/900|d1'},
+          hasMore: true,
+          docWindowTruncated: true,
+        ),
+      );
+      transport.replyJson(
+        pullBody(
+          cursors: <String, String>{
+            SyncCursorKeys.docWindow: 'complete/1000/0',
+          },
+        ),
+      );
+      final SyncPullReport report = await client.pull();
+
+      expect(report.docWindowTruncated, isTrue, reason: '第一页截断过 ⇒ 整轮带着');
+      expect(report.confirmedQueueEntries, 0, reason: '回填期间不许清队列');
+      expect(client.queue.findById(seen.id), isNotNull);
+      expect(report.windowIncomplete, isFalse, reason: '能续页就不算残缺');
+    });
+
+    test('#55-B6：窗口读完且主分页到底 ⇒ 队列照常清理', () async {
+      final SyncQueueEntry seen = client.queue.enqueue(
+        SyncQueueEntry.create(
+          SyncOperation(
+            entity: Schema.documents,
+            entityId: 'd1',
+            operation: SyncOpType.createDocument,
+          ),
+          now: now(),
+        ),
+      );
+      client.queue.markSent(seen.id);
+
+      transport.replyJson(
+        pullBody(
+          documents: <Map<String, Object?>>[
+            docRow('d1', docNo: 'CG20261206-001'),
+          ],
+          cursors: <String, String>{
+            SyncCursorKeys.docWindow: 'complete/1000/0',
+          },
+        ),
+      );
+      final SyncPullReport report = await client.pull();
+
+      expect(report.confirmedQueueEntries, 1);
+      expect(client.queue.findById(seen.id), isNull, reason: '读完就该清');
+    });
+
+    test('#55-B7：旧主机（无 doc_window + 截断）⇒ windowIncomplete，不假报完整', () async {
+      final SyncQueueEntry seen = client.queue.enqueue(
+        SyncQueueEntry.create(
+          SyncOperation(
+            entity: Schema.documents,
+            entityId: 'd1',
+            operation: SyncOpType.createDocument,
+          ),
+          now: now(),
+        ),
+      );
+      client.queue.markSent(seen.id);
+
+      transport.replyJson(
+        pullBody(
+          documents: <Map<String, Object?>>[
+            docRow('d1', docNo: 'CG20261206-001'),
+          ],
+          docWindowTruncated: true, // 旧主机：截断了但不会续
+        ),
+      );
+      final SyncPullReport report = await client.pull();
+
+      expect(report.hasMore, isFalse);
+      expect(
+        report.windowIncomplete,
+        isTrue,
+        reason: '旧主机补不回来 —— 上层要据此提示升级，别显示「同步完成」',
+      );
+      expect(report.confirmedQueueEntries, 0);
+      expect(client.queue.findById(seen.id), isNotNull);
+    });
+
     test('非 200 → SyncHttpException（401 可识别为需要重新配对）', () async {
       transport.replyRaw(401, '{"error":"令牌错误"}');
 
@@ -857,13 +1094,21 @@ void main() {
 
     test('doc_no 撞车 → 明确的 StateError（不是裸的 SqliteException），并整批回滚', () async {
       transport.replyJson(
-        pullBody(documents: <Map<String, Object?>>[docRow('d1')]),
+        pullBody(
+          documents: <Map<String, Object?>>[
+            docRow('d1', docNo: 'CG20261206-001'),
+          ],
+        ),
       );
       await client.pull();
 
       // 主机侧 doc_no 唯一，所以「另一张单用了同一个 doc_no」只可能是本地镜像损坏
       transport.replyJson(
-        pullBody(documents: <Map<String, Object?>>[docRow('d2')]),
+        pullBody(
+          documents: <Map<String, Object?>>[
+            docRow('d2', docNo: 'CG20261206-001'), // 故意撞车
+          ],
+        ),
       );
 
       await expectLater(
@@ -2005,11 +2250,7 @@ void main() {
       transport.replyThrow(Exception('connection reset'));
       await client.push();
       final SyncQueueEntry after = client.queue.findById(entry.id)!;
-      expect(
-        after.reasonCode,
-        isNull,
-        reason: '#24：传输失败不是主机拒绝，不能留着上一次的码误导分支',
-      );
+      expect(after.reasonCode, isNull, reason: '#24：传输失败不是主机拒绝，不能留着上一次的码误导分支');
     });
 
     test('#24（N-e 附带）：markHeld 挂起 ⇒ 清掉上一次的 reason_code', () async {
@@ -2045,11 +2286,7 @@ void main() {
       expect(after.status, SyncQueueStatus.failed);
       expect(after.discarded, isTrue);
       expect(after.lastError, '用户决定不要这张单了');
-      expect(
-        client.queue.due(now()),
-        isEmpty,
-        reason: '#56：放弃的条目永不自动重推',
-      );
+      expect(client.queue.due(now()), isEmpty, reason: '#56：放弃的条目永不自动重推');
       expect(
         client.queue.due(now(), ignoreBackoff: true),
         isEmpty,

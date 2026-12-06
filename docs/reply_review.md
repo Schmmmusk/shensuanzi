@@ -25415,3 +25415,49 @@ C3 ① 收款找零 / C3 ② 手机建档 —— **全部通过**。手机端 A0
 - 注：旧式窗口的续页目前对**旧客户端**即生效（它整份回传游标 + 只看 `has_more`），
   但客户端侧「两流皆完成才清队列」的严格闸门属于 B 期。
 
+---
+
+### 一百八十七、2026-12-06 **#55 阶段 B 落地：客户端两流完成判据 + 旧主机退化**
+
+#### ① 客户端改了什么（`sync_client.dart`）
+
+| 改动 | 说明 |
+|---|---|
+| `SyncPullReport` 新增 `windowDone` / `sawWindowCursor` / `windowIncomplete` | 窗口这一条流**自己**的完成标志与能力标志，不再只看 `has_more` |
+| `pull()` 循环条件 | `while (hasMore \|\| !windowDone)` —— 两流各自完成 |
+| 队列清理闸门 | `!hasMore && windowDone && !docWindowTruncated && !suppressQueueClear`（显式三段） |
+| `windowIncomplete = 截断 && 主机没给 doc_window` | 旧主机专属：**补不回来**，上层据此提示升级 |
+
+> 循环主干没动（`has_more` 仍是主要动力）：主机在窗口没读完时就会置 `has_more`，
+> 所以**旧客户端不改一行也能续页**；新增的 `windowDone` 是给新客户端与闸门用的显式判据。
+
+#### ② 手机端提示（`mobile_sync_service.dart`）
+
+截断的判据从「truncated」收紧到 **`windowIncomplete`**，文案改为：
+
+> **电脑端版本较旧，单据更新没能全部同步过来。请更新电脑端后重新同步。**
+
+新主机下客户端会自己拉到 `complete` ⇒ 正常路径**不会**再出现这句（原来会误报）。
+
+#### ③ 测试（客户端 7 条，全部实跑）
+
+| 用例 | 结果 |
+|---|---|
+| B1 续页：第 2 页请求带上 `doc_window`，读完停在 `complete` | ✅ |
+| B2 断网重试：从断点游标继续，不退回 `start` | ✅ |
+| B3 重启（新实例同库）：从持久化游标继续 | ✅ |
+| B4 同一页重复到达：镜像幂等（行数不变） | ✅ |
+| B5 回填未完成：不清队列、且不误报残缺 | ✅ |
+| B6 读完 + 主分页到底：队列照常清理 | ✅ |
+| B7 旧主机（无 `doc_window` + 截断）：`windowIncomplete = true`、不清队列 | ✅ |
+
+#### ④ 门禁
+
+root `flutter test` **733** · core `dart test` **930**（+7）· host **257** · app **549** ·
+`flutter analyze`（lib/test/app）**0**。
+
+#### ⑤ 剩下阶段 C
+
+`http_server_test` 的响应键断言（已核对：空库不产生 `doc_window`，无需改）·
+双端真机联调（旧 App 连新电脑：看是否多拉几页后完整）· 六项验收报告。
+

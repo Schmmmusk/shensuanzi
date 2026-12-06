@@ -529,10 +529,13 @@ class MobileSyncService {
           rebuilt: rebuilt,
         );
       }
-      if (pulled.docWindowTruncated) {
+      // 2026-12-06（#55 B 期）：判据从「截断」收紧到「**截断且补不回来**」。
+      // 新主机给续页游标，客户端会自己拉到 `complete`；只有**旧主机**（没有
+      // `doc_window`）才会走到这里 —— 那时客户端确实无能为力，只能让他升级。
+      if (pulled.windowIncomplete) {
         return SyncOutcome(
           SyncOutcomeKind.error,
-          '主机返回的单据更新不完整，请更新主机版本后重新同步。',
+          '电脑端版本较旧，单据更新没能全部同步过来。请更新电脑端后重新同步。',
           rebuilt: rebuilt,
         );
       }
