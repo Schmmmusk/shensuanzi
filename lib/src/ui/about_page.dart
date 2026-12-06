@@ -131,7 +131,10 @@ class AboutPage extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '$versionLine（schema v$schemaVersion）',
+                  // 2026-12-06：原写「schema v8」—— `schema` 是开发词汇，属
+                  // `forbiddenDevTermsInUserText` 明令禁止出现在用户可见文本里。
+                  // 保留「报障要说的数据格式版本」这个信息，换成中性的说法。
+                  '$versionLine（数据格式 $schemaVersion）',
                   key: const Key('about-version'),
                   textAlign: TextAlign.center,
                   style: TextStyle(height: 1.6, color: secondary),

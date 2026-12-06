@@ -31,7 +31,7 @@ void main() {
     expect(find.text('神算子'), findsOneWidget);
     expect(
       tester.widget<Text>(find.byKey(const Key('about-version'))).data,
-      'v9.9.9（示例）（schema v8）',
+      'v9.9.9（示例）（数据格式 8）',
       reason: '版本行由构造参数拼出来，页面自己不读全局',
     );
     for (final String key in <String>[

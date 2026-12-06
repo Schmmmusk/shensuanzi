@@ -650,7 +650,7 @@ void main() {
     }
     expect(
       tester.widget<Text>(find.byKey(const Key('about-version'))).data,
-      contains('schema v'),
+      contains('数据格式'),
       reason: '版本行要带数据格式版本（报障时要说的信息）',
     );
 
