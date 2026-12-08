@@ -1,0 +1,348 @@
+查询基线 —— 只读，不启动软件
+  库        C:\Users\yzx\神算子数据\shensuanzi.db
+  schema    v8；498.2 MB（WAL 0.2 MB）
+  数据量    products=300  parties=200  accounts=4  documents=262607  document_lines=363451  stock_ledger=363451  money_ledger=100002  party_ledger=262607  settlements=100002
+  每项      20 轮（预热 3）
+
+查询                  p50(ms)    p95(ms)    max(ms)       行数       说明
+-------------------------------------------------------------------
+stock_group           39.10      44.73      44.96      300       ok
+    · SCAN stock_ledger USING COVERING INDEX idx_stock_covering
+stock_cost            38.45      44.76      45.56      300       ok
+    · SCAN stock_ledger USING COVERING INDEX idx_stock_covering
+in_transit            70.11      77.18      78.96      300       ok
+    · SEARCH d USING INDEX idx_documents_type_status (doc_type=? AND status=?)
+    · SEARCH dl USING INDEX idx_lines_document (document_id=?)
+    · USE TEMP B-TREE FOR GROUP BY
+list_documents        15.12      19.14      19.77      264       ok
+    · · 第一段 取 id
+    ·     SCAN d USING COVERING INDEX idx_docs_bday_created
+    · · 第二段 整行 + 聚合（200 个 id）
+    ·     MATERIALIZE r
+    ·     SEARCH documents USING INDEX idx_docs_type_bday (doc_type=?)
+    ·     USE TEMP B-TREE FOR GROUP BY
+    ·     MATERIALIZE s
+    ·     SEARCH settlements USING INDEX idx_settle_target (target_doc_id=?)
+    ·     SEARCH d USING INDEX sqlite_autoindex_documents_1 (id=?)
+    ·     SEARCH pa USING INDEX sqlite_autoindex_parties_1 (id=?) LEFT-JOIN
+    ·     SEARCH r USING AUTOMATIC COVERING INDEX (ref=?) LEFT-JOIN
+    ·     SEARCH s USING AUTOMATIC COVERING INDEX (tgt=?) LEFT-JOIN
+    · · 第三段 核销笔数（200 个 id）
+    ·     SEARCH settlements USING COVERING INDEX idx_settle_target (target_doc_id=?)
+doc_search            16.27      20.16      23.04      296       ok
+    · · 第一段 取 id（四路 LIKE，词=1）
+    ·     SCAN d USING INDEX idx_docs_bday_created
+    ·     CORRELATED SCALAR SUBQUERY 1
+    ·     USE TEMP B-TREE FOR count(DISTINCT)
+    ·     SEARCH s USING INDEX idx_settle_receipt (receipt_doc_id=?)
+    ·     SEARCH pa USING INDEX sqlite_autoindex_parties_1 (id=?) LEFT-JOIN
+    ·     CORRELATED SCALAR SUBQUERY 2
+    ·     SEARCH c USING INDEX idx_documents_ref (ref_doc_id=?)
+    ·     CORRELATED SCALAR SUBQUERY 3
+    ·     MULTI-INDEX OR
+    ·     INDEX 1
+    ·     SEARCH cd USING INDEX sqlite_autoindex_documents_1 (id=?)
+    ·     INDEX 2
+    ·     SEARCH cd USING INDEX idx_documents_ref (ref_doc_id=?)
+    ·     SEARCH l USING INDEX idx_lines_document (document_id=?)
+    ·     SEARCH p USING INDEX sqlite_autoindex_products_1 (id=?)
+    · · 第二段 整行 + 聚合（200 个 id）
+    ·     MATERIALIZE r
+    ·     SEARCH documents USING INDEX idx_docs_type_bday (doc_type=?)
+    ·     USE TEMP B-TREE FOR GROUP BY
+    ·     MATERIALIZE s
+    ·     SEARCH settlements USING INDEX idx_settle_target (target_doc_id=?)
+    ·     SEARCH d USING INDEX sqlite_autoindex_documents_1 (id=?)
+    ·     SEARCH pa USING INDEX sqlite_autoindex_parties_1 (id=?) LEFT-JOIN
+    ·     SEARCH r USING AUTOMATIC COVERING INDEX (ref=?) LEFT-JOIN
+    ·     SEARCH s USING AUTOMATIC COVERING INDEX (tgt=?) LEFT-JOIN
+    · · 第三段 核销笔数（200 个 id）
+    ·     SEARCH settlements USING COVERING INDEX idx_settle_target (target_doc_id=?)
+doc_search_count     158.37     168.85     173.29        1       ok
+    · SEARCH d USING INDEX idx_documents_ref (ref_doc_id=?)
+    · CORRELATED SCALAR SUBQUERY 1
+    · USE TEMP B-TREE FOR count(DISTINCT)
+    · SEARCH s USING INDEX idx_settle_receipt (receipt_doc_id=?)
+    · SEARCH pa USING INDEX sqlite_autoindex_parties_1 (id=?) LEFT-JOIN
+    · CORRELATED SCALAR SUBQUERY 2
+    · SEARCH c USING INDEX idx_documents_ref (ref_doc_id=?)
+    · CORRELATED SCALAR SUBQUERY 3
+    · MULTI-INDEX OR
+    · INDEX 1
+    · SEARCH cd USING INDEX sqlite_autoindex_documents_1 (id=?)
+    · INDEX 2
+    · SEARCH cd USING INDEX idx_documents_ref (ref_doc_id=?)
+    · SEARCH l USING INDEX idx_lines_document (document_id=?)
+    · SEARCH p USING INDEX sqlite_autoindex_products_1 (id=?)
+doc_search_load      193.21     234.75     248.71      297       ok
+    · · 计数「共 N 条」
+    ·     SEARCH d USING INDEX idx_documents_ref (ref_doc_id=?)
+    ·     CORRELATED SCALAR SUBQUERY 1
+    ·     USE TEMP B-TREE FOR count(DISTINCT)
+    ·     SEARCH s USING INDEX idx_settle_receipt (receipt_doc_id=?)
+    ·     SEARCH pa USING INDEX sqlite_autoindex_parties_1 (id=?) LEFT-JOIN
+    ·     CORRELATED SCALAR SUBQUERY 2
+    ·     SEARCH c USING INDEX idx_documents_ref (ref_doc_id=?)
+    ·     CORRELATED SCALAR SUBQUERY 3
+    ·     MULTI-INDEX OR
+    ·     INDEX 1
+    ·     SEARCH cd USING INDEX sqlite_autoindex_documents_1 (id=?)
+    ·     INDEX 2
+    ·     SEARCH cd USING INDEX idx_documents_ref (ref_doc_id=?)
+    ·     SEARCH l USING INDEX idx_lines_document (document_id=?)
+    ·     SEARCH p USING INDEX sqlite_autoindex_products_1 (id=?)
+    · · 第一段 取 id（四路 LIKE，词=1）
+    ·     SCAN d USING INDEX idx_docs_bday_created
+    ·     CORRELATED SCALAR SUBQUERY 1
+    ·     USE TEMP B-TREE FOR count(DISTINCT)
+    ·     SEARCH s USING INDEX idx_settle_receipt (receipt_doc_id=?)
+    ·     SEARCH pa USING INDEX sqlite_autoindex_parties_1 (id=?) LEFT-JOIN
+    ·     CORRELATED SCALAR SUBQUERY 2
+    ·     SEARCH c USING INDEX idx_documents_ref (ref_doc_id=?)
+    ·     CORRELATED SCALAR SUBQUERY 3
+    ·     MULTI-INDEX OR
+    ·     INDEX 1
+    ·     SEARCH cd USING INDEX sqlite_autoindex_documents_1 (id=?)
+    ·     INDEX 2
+    ·     SEARCH cd USING INDEX idx_documents_ref (ref_doc_id=?)
+    ·     SEARCH l USING INDEX idx_lines_document (document_id=?)
+    ·     SEARCH p USING INDEX sqlite_autoindex_products_1 (id=?)
+    · · 第二段 整行 + 聚合（200 个 id）
+    ·     MATERIALIZE r
+    ·     SEARCH documents USING INDEX idx_docs_type_bday (doc_type=?)
+    ·     USE TEMP B-TREE FOR GROUP BY
+    ·     MATERIALIZE s
+    ·     SEARCH settlements USING INDEX idx_settle_target (target_doc_id=?)
+    ·     SEARCH d USING INDEX sqlite_autoindex_documents_1 (id=?)
+    ·     SEARCH pa USING INDEX sqlite_autoindex_parties_1 (id=?) LEFT-JOIN
+    ·     SEARCH r USING AUTOMATIC COVERING INDEX (ref=?) LEFT-JOIN
+    ·     SEARCH s USING AUTOMATIC COVERING INDEX (tgt=?) LEFT-JOIN
+    · · 第三段 核销笔数（200 个 id）
+    ·     SEARCH settlements USING COVERING INDEX idx_settle_target (target_doc_id=?)
+lines_of_page          0.38       0.46       0.58      280       ok
+    · SEARCH l USING INDEX idx_lines_document (document_id=?)
+    · LIST SUBQUERY 1
+    · SCAN documents USING COVERING INDEX idx_documents_created
+    · USE TEMP B-TREE FOR ORDER BY
+settled_counts         0.09       0.23       2.25       64       ok
+    · SEARCH settlements USING COVERING INDEX idx_settle_target (target_doc_id=?)
+    · LIST SUBQUERY 1
+    · SCAN documents USING COVERING INDEX idx_documents_created
+party_balances        33.59      54.78      75.48      200       ok
+    · SCAN party_ledger USING COVERING INDEX idx_party_covering
+account_balances      55.55      69.60      72.27        4       ok
+    · SCAN a USING INDEX sqlite_autoindex_accounts_1
+    · SEARCH m USING INDEX idx_money_account_seq (account_id=?) LEFT-JOIN
+today_summary          0.04       0.04       0.05        5       ok
+    · SEARCH documents USING INDEX idx_documents_occurred (occurred_at>? AND occurred_at<?)
+    · USE TEMP B-TREE FOR GROUP BY
+recent_products        7.66      10.48      10.59     4728       ok
+    · CO-ROUTINE d
+    · SCAN documents USING INDEX idx_documents_occurred
+    · SCAN d
+    · SEARCH dl USING INDEX idx_lines_document (document_id=?)
+    · SEARCH p USING INDEX sqlite_autoindex_products_1 (id=?)
+    · USE TEMP B-TREE FOR ORDER BY
+pull_stock             0.45       1.09       1.19      500       ok
+    · SEARCH stock_ledger USING INDEX idx_stock_seq (seq_no>?)
+pull_documents         0.69       0.97       1.04      500       ok
+    · SCAN documents USING INDEX idx_documents_created
+pull_window            0.71       0.86       0.95      500       ok
+    · SEARCH documents USING INDEX idx_documents_updated (updated_at>?)
+doc_count              2.71       3.10       4.18        1       ok
+    · SCAN documents USING COVERING INDEX idx_documents_occurred
+count_roots           62.39      75.52     111.63        1       ok
+    · SEARCH d USING INDEX idx_documents_ref (ref_doc_id=?)
+    · CORRELATED SCALAR SUBQUERY 1
+    · USE TEMP B-TREE FOR count(DISTINCT)
+    · SEARCH s USING INDEX idx_settle_receipt (receipt_doc_id=?)
+list_roots            15.64      19.25      20.75      296       ok
+    · · 第一段 取 id
+    ·     SCAN d USING INDEX idx_docs_bday_created
+    ·     CORRELATED SCALAR SUBQUERY 1
+    ·     USE TEMP B-TREE FOR count(DISTINCT)
+    ·     SEARCH s USING INDEX idx_settle_receipt (receipt_doc_id=?)
+    · · 第二段 整行 + 聚合（200 个 id）
+    ·     MATERIALIZE r
+    ·     SEARCH documents USING INDEX idx_docs_type_bday (doc_type=?)
+    ·     USE TEMP B-TREE FOR GROUP BY
+    ·     MATERIALIZE s
+    ·     SEARCH settlements USING INDEX idx_settle_target (target_doc_id=?)
+    ·     SEARCH d USING INDEX sqlite_autoindex_documents_1 (id=?)
+    ·     SEARCH pa USING INDEX sqlite_autoindex_parties_1 (id=?) LEFT-JOIN
+    ·     SEARCH r USING AUTOMATIC COVERING INDEX (ref=?) LEFT-JOIN
+    ·     SEARCH s USING AUTOMATIC COVERING INDEX (tgt=?) LEFT-JOIN
+    · · 第三段 核销笔数（200 个 id）
+    ·     SEARCH settlements USING COVERING INDEX idx_settle_target (target_doc_id=?)
+gross_margin          20.51      29.23      67.29      148       ok
+    · · 收入① 销售
+    ·     SEARCH documents USING INDEX idx_docs_type_bday (doc_type=? AND business_day>? AND business_day<?)
+    · · 收入② 送货
+    ·     SEARCH documents USING INDEX idx_docs_type_bday (doc_type=? AND business_day>? AND business_day<?)
+    · · 收入③ 销售退货
+    ·     SEARCH r USING INDEX idx_docs_type_bday (doc_type=? AND business_day>? AND business_day<?)
+    ·     SEARCH o USING INDEX sqlite_autoindex_documents_1 (id=?) LEFT-JOIN
+    · · 成本① 销售+送货
+    ·     SEARCH d USING INDEX idx_docs_type_bday (doc_type=? AND business_day>? AND business_day<?)
+    ·     SEARCH s USING INDEX idx_stock_document (document_id=?)
+    ·     USE TEMP B-TREE FOR GROUP BY
+    · · 成本② 盘亏
+    ·     SEARCH d USING INDEX idx_docs_type_bday (doc_type=? AND business_day>? AND business_day<?)
+    ·     SEARCH s USING INDEX idx_stock_document (document_id=?)
+    · · 成本③ 退货成本回退
+    ·     SEARCH r USING INDEX idx_docs_type_bday (doc_type=? AND business_day>? AND business_day<?)
+    ·     SEARCH s USING INDEX idx_stock_document (document_id=?)
+    ·     SEARCH o USING INDEX sqlite_autoindex_documents_1 (id=?) LEFT-JOIN
+overview_load        124.85     130.88     133.92      972       ok
+    · · ① hasAnyDocument
+    ·     SCAN documents USING COVERING INDEX idx_documents_occurred
+    · · ② 收入① 销售（宽窗口，且毛利那 30 天还会再跑一遍）
+    ·     SEARCH documents USING INDEX idx_docs_type_bday (doc_type=? AND business_day>? AND business_day<?)
+    · · ② 收入② 送货（宽窗口，且毛利那 30 天还会再跑一遍）
+    ·     SEARCH documents USING INDEX idx_docs_type_bday (doc_type=? AND business_day>? AND business_day<?)
+    · · ② 收入③ 销售退货（宽窗口，且毛利那 30 天还会再跑一遍）
+    ·     SEARCH r USING INDEX idx_docs_type_bday (doc_type=? AND business_day>? AND business_day<?)
+    ·     SEARCH o USING INDEX sqlite_autoindex_documents_1 (id=?) LEFT-JOIN
+    · · ③ todaySummary
+    ·     SEARCH documents USING INDEX idx_documents_occurred (occurred_at>? AND occurred_at<?)
+    ·     USE TEMP B-TREE FOR GROUP BY
+    · · ④ partyBalances（应收 / 应付**各跑一遍**）
+    ·     SCAN party_ledger USING COVERING INDEX idx_party_covering
+    · · ④ 欠款 top 点查
+    ·     SEARCH parties USING INDEX sqlite_autoindex_parties_1 (id=?)
+    · · ⑥ stockTop
+    ·     CO-ROUTINE s
+    ·     SCAN stock_ledger USING COVERING INDEX idx_stock_covering
+    ·     SCAN s
+    ·     SEARCH p USING INDEX sqlite_autoindex_products_1 (id=?)
+    ·     USE TEMP B-TREE FOR ORDER BY
+    · · ⑦ 成本① 销售+送货
+    ·     SEARCH d USING INDEX idx_docs_type_bday (doc_type=? AND business_day>? AND business_day<?)
+    ·     SEARCH s USING INDEX idx_stock_document (document_id=?)
+    ·     USE TEMP B-TREE FOR GROUP BY
+    · · ⑦ 成本② 盘亏
+    ·     SEARCH d USING INDEX idx_docs_type_bday (doc_type=? AND business_day>? AND business_day<?)
+    ·     SEARCH s USING INDEX idx_stock_document (document_id=?)
+    · · ⑦ 成本③ 退货成本回退
+    ·     SEARCH r USING INDEX idx_docs_type_bday (doc_type=? AND business_day>? AND business_day<?)
+    ·     SEARCH s USING INDEX idx_stock_document (document_id=?)
+    ·     SEARCH o USING INDEX sqlite_autoindex_documents_1 (id=?) LEFT-JOIN
+doc_search_docno      15.19      16.63      17.88      319       ok
+    · · 第一段 取 id（四路 LIKE，词=XS）
+    ·     SCAN d USING INDEX idx_docs_bday_created
+    ·     CORRELATED SCALAR SUBQUERY 1
+    ·     USE TEMP B-TREE FOR count(DISTINCT)
+    ·     SEARCH s USING INDEX idx_settle_receipt (receipt_doc_id=?)
+    ·     SEARCH pa USING INDEX sqlite_autoindex_parties_1 (id=?) LEFT-JOIN
+    ·     CORRELATED SCALAR SUBQUERY 2
+    ·     SEARCH c USING INDEX idx_documents_ref (ref_doc_id=?)
+    ·     CORRELATED SCALAR SUBQUERY 3
+    ·     MULTI-INDEX OR
+    ·     INDEX 1
+    ·     SEARCH cd USING INDEX sqlite_autoindex_documents_1 (id=?)
+    ·     INDEX 2
+    ·     SEARCH cd USING INDEX idx_documents_ref (ref_doc_id=?)
+    ·     SEARCH l USING INDEX idx_lines_document (document_id=?)
+    ·     SEARCH p USING INDEX sqlite_autoindex_products_1 (id=?)
+    · · 第二段 整行 + 聚合（200 个 id）
+    ·     MATERIALIZE r
+    ·     SEARCH documents USING INDEX idx_docs_type_bday (doc_type=?)
+    ·     USE TEMP B-TREE FOR GROUP BY
+    ·     MATERIALIZE s
+    ·     SEARCH settlements USING INDEX idx_settle_target (target_doc_id=?)
+    ·     SEARCH d USING INDEX sqlite_autoindex_documents_1 (id=?)
+    ·     SEARCH pa USING INDEX sqlite_autoindex_parties_1 (id=?) LEFT-JOIN
+    ·     SEARCH r USING AUTOMATIC COVERING INDEX (ref=?) LEFT-JOIN
+    ·     SEARCH s USING AUTOMATIC COVERING INDEX (tgt=?) LEFT-JOIN
+    · · 第三段 核销笔数（200 个 id）
+    ·     SEARCH settlements USING COVERING INDEX idx_settle_target (target_doc_id=?)
+doc_search_party      23.78      26.81      27.88      308       ok
+    · · 第一段 取 id（四路 LIKE，词=老板）
+    ·     SCAN d USING INDEX idx_docs_bday_created
+    ·     CORRELATED SCALAR SUBQUERY 1
+    ·     USE TEMP B-TREE FOR count(DISTINCT)
+    ·     SEARCH s USING INDEX idx_settle_receipt (receipt_doc_id=?)
+    ·     SEARCH pa USING INDEX sqlite_autoindex_parties_1 (id=?) LEFT-JOIN
+    ·     CORRELATED SCALAR SUBQUERY 2
+    ·     SEARCH c USING INDEX idx_documents_ref (ref_doc_id=?)
+    ·     CORRELATED SCALAR SUBQUERY 3
+    ·     MULTI-INDEX OR
+    ·     INDEX 1
+    ·     SEARCH cd USING INDEX sqlite_autoindex_documents_1 (id=?)
+    ·     INDEX 2
+    ·     SEARCH cd USING INDEX idx_documents_ref (ref_doc_id=?)
+    ·     SEARCH l USING INDEX idx_lines_document (document_id=?)
+    ·     SEARCH p USING INDEX sqlite_autoindex_products_1 (id=?)
+    · · 第二段 整行 + 聚合（200 个 id）
+    ·     MATERIALIZE r
+    ·     SEARCH documents USING INDEX idx_docs_type_bday (doc_type=?)
+    ·     USE TEMP B-TREE FOR GROUP BY
+    ·     MATERIALIZE s
+    ·     SEARCH settlements USING INDEX idx_settle_target (target_doc_id=?)
+    ·     SEARCH d USING INDEX sqlite_autoindex_documents_1 (id=?)
+    ·     SEARCH pa USING INDEX sqlite_autoindex_parties_1 (id=?) LEFT-JOIN
+    ·     SEARCH r USING AUTOMATIC COVERING INDEX (ref=?) LEFT-JOIN
+    ·     SEARCH s USING AUTOMATIC COVERING INDEX (tgt=?) LEFT-JOIN
+    · · 第三段 核销笔数（200 个 id）
+    ·     SEARCH settlements USING COVERING INDEX idx_settle_target (target_doc_id=?)
+doc_search_childno      16.16      18.94      20.47      400       ok
+    · · 第一段 取 id（四路 LIKE，词=SK）
+    ·     SCAN d USING INDEX idx_docs_bday_created
+    ·     CORRELATED SCALAR SUBQUERY 1
+    ·     USE TEMP B-TREE FOR count(DISTINCT)
+    ·     SEARCH s USING INDEX idx_settle_receipt (receipt_doc_id=?)
+    ·     SEARCH pa USING INDEX sqlite_autoindex_parties_1 (id=?) LEFT-JOIN
+    ·     CORRELATED SCALAR SUBQUERY 2
+    ·     SEARCH c USING INDEX idx_documents_ref (ref_doc_id=?)
+    ·     CORRELATED SCALAR SUBQUERY 3
+    ·     MULTI-INDEX OR
+    ·     INDEX 1
+    ·     SEARCH cd USING INDEX sqlite_autoindex_documents_1 (id=?)
+    ·     INDEX 2
+    ·     SEARCH cd USING INDEX idx_documents_ref (ref_doc_id=?)
+    ·     SEARCH l USING INDEX idx_lines_document (document_id=?)
+    ·     SEARCH p USING INDEX sqlite_autoindex_products_1 (id=?)
+    · · 第二段 整行 + 聚合（200 个 id）
+    ·     MATERIALIZE r
+    ·     SEARCH documents USING INDEX idx_docs_type_bday (doc_type=?)
+    ·     USE TEMP B-TREE FOR GROUP BY
+    ·     MATERIALIZE s
+    ·     SEARCH settlements USING INDEX idx_settle_target (target_doc_id=?)
+    ·     SEARCH d USING INDEX sqlite_autoindex_documents_1 (id=?)
+    ·     SEARCH pa USING INDEX sqlite_autoindex_parties_1 (id=?) LEFT-JOIN
+    ·     SEARCH r USING AUTOMATIC COVERING INDEX (ref=?) LEFT-JOIN
+    ·     SEARCH s USING AUTOMATIC COVERING INDEX (tgt=?) LEFT-JOIN
+    · · 第三段 核销笔数（200 个 id）
+    ·     SEARCH settlements USING COVERING INDEX idx_settle_target (target_doc_id=?)
+doc_search_product      28.94      32.44      33.17      331       ok
+    · · 第一段 取 id（四路 LIKE，词=牛奶）
+    ·     SCAN d USING INDEX idx_docs_bday_created
+    ·     CORRELATED SCALAR SUBQUERY 1
+    ·     USE TEMP B-TREE FOR count(DISTINCT)
+    ·     SEARCH s USING INDEX idx_settle_receipt (receipt_doc_id=?)
+    ·     SEARCH pa USING INDEX sqlite_autoindex_parties_1 (id=?) LEFT-JOIN
+    ·     CORRELATED SCALAR SUBQUERY 2
+    ·     SEARCH c USING INDEX idx_documents_ref (ref_doc_id=?)
+    ·     CORRELATED SCALAR SUBQUERY 3
+    ·     MULTI-INDEX OR
+    ·     INDEX 1
+    ·     SEARCH cd USING INDEX sqlite_autoindex_documents_1 (id=?)
+    ·     INDEX 2
+    ·     SEARCH cd USING INDEX idx_documents_ref (ref_doc_id=?)
+    ·     SEARCH l USING INDEX idx_lines_document (document_id=?)
+    ·     SEARCH p USING INDEX sqlite_autoindex_products_1 (id=?)
+    · · 第二段 整行 + 聚合（200 个 id）
+    ·     MATERIALIZE r
+    ·     SEARCH documents USING INDEX idx_docs_type_bday (doc_type=?)
+    ·     USE TEMP B-TREE FOR GROUP BY
+    ·     MATERIALIZE s
+    ·     SEARCH settlements USING INDEX idx_settle_target (target_doc_id=?)
+    ·     SEARCH d USING INDEX sqlite_autoindex_documents_1 (id=?)
+    ·     SEARCH pa USING INDEX sqlite_autoindex_parties_1 (id=?) LEFT-JOIN
+    ·     SEARCH r USING AUTOMATIC COVERING INDEX (ref=?) LEFT-JOIN
+    ·     SEARCH s USING AUTOMATIC COVERING INDEX (tgt=?) LEFT-JOIN
+    · · 第三段 核销笔数（200 个 id）
+    ·     SEARCH settlements USING COVERING INDEX idx_settle_target (target_doc_id=?)
+
+最慢三条（p95）：doc_search_load 234.8 ms，doc_search_count 168.9 ms，overview_load 130.9 ms
+已写出 baseline-after.csv

@@ -1,0 +1,9 @@
+{"kind":"pagecost","ts":"2026-11-11T18:27:39.828069","page":"stock","builds":1,"spanMs":357,"aggMs":0,"transitMs":0,"perBuild":[[0,0,0]]}
+{"kind":"pagecost","ts":"2026-11-11T18:56:30.821196","page":"stock","builds":1,"spanMs":1207,"aggMs":54,"transitMs":92,"perBuild":[[197,0,0]]}
+{"kind":"pagecost","ts":"2026-11-11T19:14:39.071061","page":"stock","builds":11,"spanMs":279527,"aggMs":710,"transitMs":1160,"perBuild":[[201,57,93],[14163,58,94],[40502,66,104],[45709,58,94],[83383,57,96],[84105,58,103],[243831,58,94],[247530,65,106],[247708,56,90],[249729,57,95],[279419,0,0]]}
+{"kind":"pagecost","ts":"2026-11-11T19:16:55.758570","page":"stock","builds":1,"spanMs":434,"aggMs":67,"transitMs":105,"perBuild":[[229,0,0]]}
+{"kind":"pagecost","ts":"2026-11-11T19:16:56.835779","page":"stock","builds":1,"spanMs":683,"aggMs":80,"transitMs":116,"perBuild":[[254,0,0]]}
+{"kind":"pagecost","ts":"2026-11-11T19:16:58.816553","page":"stock","builds":1,"spanMs":1611,"aggMs":55,"transitMs":95,"perBuild":[[204,0,0]]}
+{"kind":"pagecost","ts":"2026-11-11T19:17:56.864764","page":"stock","builds":2,"spanMs":57522,"aggMs":118,"transitMs":193,"perBuild":[[207,59,95],[57366,0,0]]}
+{"kind":"pagecost","ts":"2026-11-11T19:21:30.326248","page":"stock","builds":1,"spanMs":814,"aggMs":56,"transitMs":98,"perBuild":[[206,0,0]]}
+{"kind":"pagecost","ts":"2026-11-11T20:44:52.994597","page":"stock","builds":1,"spanMs":737,"aggMs":69,"transitMs":110,"perBuild":[[236,0,0]]}

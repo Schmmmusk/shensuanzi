@@ -1,0 +1,72 @@
+{
+  "label": "对这次真机测试的补充",
+  "started": "2026-11-10T20:53:51",
+  "duration_s": 211.7,
+  "samples": 526,
+  "actions": [
+    {
+      "name": "准备进行开机后第一次启动",
+      "duration_s": 35.54699999999997,
+      "feel": 2,
+      "note": "",
+      "start_ms": 1794315245751
+    }
+  ],
+  "interval_s": 0.5,
+  "process": "shensuanzi.exe",
+  "pid": 1656,
+  "pid_history": [
+    1656
+  ],
+  "app_version": "0.7.6",
+  "session_note": "同本次真机测试配置，这里是补充数据",
+  "machine": {
+    "host": "S10",
+    "os": "Windows-10-10.0.19041-SP0",
+    "os_build": "10.0.19041",
+    "python": "3.8.4",
+    "arch": "AMD64",
+    "cpu": "11th Gen Intel(R) Core(TM) i5-11500 @ 2.70GHz",
+    "cores_logical": 12,
+    "cpu_mhz": "2712",
+    "ram_gb": 15.7,
+    "disks": [
+      {
+        "drive": "C:",
+        "type": "fixed",
+        "model": "WDC PC SN530 SDBPNPZ-512G-1006"
+      },
+      {
+        "drive": "D:",
+        "type": "fixed"
+      },
+      {
+        "drive": "E:",
+        "type": "fixed"
+      },
+      {
+        "drive": "F:",
+        "type": "fixed"
+      }
+    ],
+    "display_scale": 100,
+    "power_plan_guid": "381b4222-f694-41f0-9685-ff5bb260df2e",
+    "power_plan_name": "ƽ��",
+    "power_plan": "Balanced",
+    "blocked": [
+      "host_media: 未提供 —— 虚拟机里 Guest 推不出宿主物理介质，需人工确认后加 --host-media 记录（影响首启/备份/造数等 I/O 数字的可比性）",
+      "antivirus: 未采集（需 WMI，受限机器常被策略挡）"
+    ],
+    "sources": {
+      "cpu": "registry",
+      "ram": "ctypes",
+      "drives": "ctypes",
+      "disk_model": "powershell",
+      "display_scale": "GetDpiForSystem",
+      "power_plan": "powercfg"
+    }
+  },
+  "db": "F:\\神算子数据",
+  "db_mb": 0.0,
+  "wal_mb": 0.0
+}

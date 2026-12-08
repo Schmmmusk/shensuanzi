@@ -1,0 +1,87 @@
+{
+  "label": "先前的真机再次参与测试，配置见machine.json",
+  "started": "2026-11-10T19:24:29",
+  "duration_s": 1599.7,
+  "samples": 4027,
+  "actions": [
+    {
+      "name": "造数后第一次启动",
+      "duration_s": 29.71900000000005,
+      "feel": 2,
+      "note": "略慢于挂接后2秒",
+      "start_ms": 1794309895597
+    },
+    {
+      "name": "切换到单据页面",
+      "duration_s": 9.186999999999898,
+      "feel": null,
+      "note": "切换完成",
+      "start_ms": 1794310214533
+    },
+    {
+      "name": "导出全部单据",
+      "duration_s": 14.20299999999952,
+      "feel": 1,
+      "note": "未发现卡顿",
+      "start_ms": 1794311284971
+    }
+  ],
+  "interval_s": 0.5,
+  "process": "shensuanzi.exe",
+  "pid": 13748,
+  "pid_history": [
+    13748
+  ],
+  "app_version": "0.7.6",
+  "session_note": "win10pro/16gb/nvme ssd/有火绒/系统缩放100%/应用缩放标准",
+  "machine": {
+    "host": "S10",
+    "os": "Windows-10-10.0.19041-SP0",
+    "os_build": "10.0.19041",
+    "python": "3.8.4",
+    "arch": "AMD64",
+    "cpu": "11th Gen Intel(R) Core(TM) i5-11500 @ 2.70GHz",
+    "cores_logical": 12,
+    "cpu_mhz": "2712",
+    "ram_gb": 15.7,
+    "disks": [
+      {
+        "drive": "C:",
+        "type": "fixed",
+        "model": "WDC PC SN530 SDBPNPZ-512G-1006"
+      },
+      {
+        "drive": "D:",
+        "type": "fixed"
+      },
+      {
+        "drive": "E:",
+        "type": "fixed"
+      },
+      {
+        "drive": "F:",
+        "type": "fixed"
+      }
+    ],
+    "display_scale": 100,
+    "power_plan_guid": "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c",
+    "power_plan_name": "高性能",
+    "power_plan": "High performance",
+    "blocked": [
+      "power_plan: 注册表(381b4222-f694-41f0-9685-ff5bb260df2e) 与 powercfg(8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c) 不一致，采用 powercfg",
+      "host_media: 未提供 —— 虚拟机里 Guest 推不出宿主物理介质，需人工确认后加 --host-media 记录（影响首启/备份/造数等 I/O 数字的可比性）",
+      "antivirus: 未采集（需 WMI，受限机器常被策略挡）"
+    ],
+    "sources": {
+      "cpu": "registry",
+      "ram": "ctypes",
+      "drives": "ctypes",
+      "disk_model": "powershell",
+      "display_scale": "GetDpiForSystem",
+      "power_plan": "powercfg"
+    }
+  },
+  "db": "F:\\神算子数据\\shensuanzi.db",
+  "db_mb": 498.02,
+  "wal_mb": 0.0
+}

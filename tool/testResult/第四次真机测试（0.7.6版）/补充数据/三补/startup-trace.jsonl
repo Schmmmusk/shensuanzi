@@ -1,0 +1,10 @@
+{"kind":"page","ts":"2026-11-10T21:17:19.729690","page":"overview","ms":1641}
+hensuanzi.db","dbMb":498.0,"host":"S10","marks":[{"name":"T0_main","ms":0},{"name":"T1_run_app","ms":3},{"name":"T4_first_frame","ms":21},{"name":"T2_db_open","ms":9822},{"name":"T3_services","ms":9823},{"name":"T3b_backup_status","ms":9824}]}
+{"kind":"settled","ts":"2026-11-10T21:17:20.239779","page":"overview","firstMs":1641,"settledMs":1649,"frames":2,"timedOut":false}
+{"kind":"page","ts":"2026-11-10T21:17:23.322434","page":"settings","ms":33}
+{"kind":"page","ts":"2026-11-10T21:17:24.287638","page":"accounts","ms":581}
+{"kind":"page","ts":"2026-11-10T21:17:24.377543","page":"parties","ms":73}
+{"kind":"page","ts":"2026-11-10T21:17:26.331413","page":"documents","ms":1375}
+{"kind":"page","ts":"2026-11-10T21:17:28.181665","page":"stock","ms":1410}
+{"kind":"page","ts":"2026-11-10T21:17:28.785843","page":"products","ms":31}
+{"kind":"settled","ts":"2026-11-10T21:17:29.739247","page":"products","firstMs":31,"settledMs":483,"frames":28,"timedOut":false}

@@ -1,0 +1,29 @@
+﻿ts,epoch_ms,kind,name,duration_s,feel,note,source,peak_cpu,read_mb,write_mb
+2026-11-09T20:18:42,1794226722240,auto_action,自动识别 #1 读库/界面重建,1.62,,峰值 CPU 59%；读 111.99 MB；写 0.00 MB；3 个采样点,auto,58.9,111.99,0.0
+2026-11-09T20:18:59,1794226739063,mark,观察,,,cold launch used 2.3s,manual,,,
+2026-11-09T20:19:04,1794226744560,auto_action,自动识别 #2 读库/界面重建,1.35,,峰值 CPU 89%；读 0.00 MB；写 0.00 MB；5 个采样点,auto,89.4,0.0,0.0
+2026-11-09T20:19:08,1794226748781,auto_action,自动识别 #3 读库/界面重建,0.91,,峰值 CPU 72%；读 0.00 MB；写 0.00 MB；3 个采样点,auto,71.7,0.0,0.0
+2026-11-09T20:19:12,1794226752783,auto_action,自动识别 #4 读库/界面重建,1.82,,峰值 CPU 53%；读 87.88 MB；写 0.00 MB；3 个采样点,auto,53.2,87.88,0.0
+2026-11-09T20:19:22,1794226762878,auto_action,自动识别 #5 读库/界面重建,6.11,,峰值 CPU 128%；读 470.07 MB；写 0.00 MB；14 个采样点,auto,128.4,470.07,0.0
+2026-11-09T20:19:35,1794226775287,auto_action,自动识别 #6 读库/界面重建,8.43,,峰值 CPU 136%；读 479.86 MB；写 0.00 MB；22 个采样点,auto,135.6,479.86,0.0
+2026-11-09T20:19:38,1794226778214,auto_action,自动识别 #7 读库/界面重建,1.39,,峰值 CPU 57%；读 0.00 MB；写 0.00 MB；4 个采样点,auto,57.1,0.0,0.0
+2026-11-09T20:20:23,1794226823654,auto_action,自动识别 #8 读库/界面重建,6.31,,峰值 CPU 118%；读 354.34 MB；写 0.00 MB；16 个采样点,auto,117.5,354.34,0.0
+2026-11-09T20:20:33,1794226833876,mark,观察,,,"while checking streaming, there is an obvious lag existing 1.9s approximately",manual,,,
+2026-11-09T20:20:40,1794226840203,auto_action,自动识别 #9 读库/界面重建,2.29,,峰值 CPU 61%；读 0.00 MB；写 0.00 MB；7 个采样点,auto,60.9,0.0,0.0
+2026-11-09T20:20:45,1794226845088,auto_action,自动识别 #10 读库/界面重建,3.36,,峰值 CPU 44%；读 224.36 MB；写 0.00 MB；1 个采样点,auto,43.7,224.36,0.0
+2026-11-09T20:21:38,1794226898200,mark,观察,,,"while turning back from streaming page to main UI, there is an obvious lag existing 3.2s approximately",manual,,,
+2026-11-09T20:21:47,1794226907186,auto_action,自动识别 #11 读库/界面重建,5.93,,峰值 CPU 119%；读 171.85 MB；写 0.00 MB；12 个采样点,auto,118.8,171.85,0.0
+2026-11-09T20:23:56,1794227036896,auto_action,自动识别 #12 读库/界面重建,0.44,,峰值 CPU 38%；读 0.00 MB；写 0.00 MB；2 个采样点,auto,38.3,0.0,0.0
+2026-11-09T20:24:01,1794227041259,mark,观察,,,"switching to bill page is obviously faster than no 3d acceleration test, however, there is still obvious lag that exists 3.6s approximately",manual,,,
+2026-11-09T20:24:25,1794227065475,auto_action,自动识别 #13 读库/界面重建,20.05,,峰值 CPU 110%；读 191.06 MB；写 0.00 MB；58 个采样点,auto,109.8,191.06,0.0
+2026-11-09T20:26:37,1794227197453,mark,观察,,,"checking account flow page by dragging slider quickly to the bottom occurs an low-frame event, then the ui shows the correct position of the page directly",manual,,,
+2026-11-09T20:26:47,1794227207091,auto_action,自动识别 #14 读库/界面重建,5.46,,峰值 CPU 93%；读 313.91 MB；写 0.00 MB；11 个采样点,auto,93.2,313.91,0.0
+2026-11-09T20:26:51,1794227211850,auto_action,自动识别 #15 读库/界面重建,1.05,,峰值 CPU 77%；读 0.00 MB；写 0.00 MB；4 个采样点,auto,76.7,0.0,0.0
+2026-11-09T20:27:24,1794227244950,auto_action,自动识别 #16 读库/界面重建,2.92,,峰值 CPU 79%；读 0.00 MB；写 0.00 MB；7 个采样点,auto,78.8,0.0,0.0
+2026-11-09T20:29:03,1794227343367,mark,观察,,,the edge of drop-down box exists a render issue due to the vm's graphic driver issue,manual,,,
+2026-11-09T20:29:09,1794227349496,auto_action,自动识别 #17 读库/界面重建,2.09,,峰值 CPU 64%；读 0.00 MB；写 0.00 MB；7 个采样点,auto,64.2,0.0,0.0
+2026-11-09T20:29:31,1794227371929,auto_action,自动识别 #18 读库/界面重建,0.58,,峰值 CPU 58%；读 0.00 MB；写 0.00 MB；2 个采样点,auto,57.9,0.0,0.0
+2026-11-09T20:31:23,1794227483363,mark,观察,,,"it looks like  it wiil render the edge once again with obvious but narrow margin, such issue also happens in os's other app during 3d acceleration enabled. hence, it is not shensuanzi's render problem.",manual,,,
+2026-11-09T20:31:50,1794227510334,auto_action,自动识别 #19 写库,20.64,,峰值 CPU 89%；读 1327.20 MB；写 498.44 MB；83 个采样点,auto,89.0,1327.2,498.44
+2026-11-09T20:33:05,1794227585466,mark,观察,,,"a fake death is triggered: i tried to conduct an full-stack backup and tried to switch to account page, then the app stop to response for 7 secondsenabled. hence, it is not shensuanzi's render problem.",manual,,,
+2026-11-09T20:33:22,1794227602884,auto_action,自动识别 #20 读库/界面重建,4.38,,峰值 CPU 71%；读 190.22 MB；写 0.00 MB；7 个采样点,auto,71.3,190.22,0.0

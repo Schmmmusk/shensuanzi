@@ -1,0 +1,2 @@
+{"kind":"pagecost","ts":"2026-11-11T17:10:28.894726","page":"stock","builds":1,"spanMs":2257,"aggMs":152,"transitMs":210,"perBuild":[[481,0,0]]}
+{"kind":"pagecost","ts":"2026-11-11T17:10:35.845304","page":"stock","builds":1,"spanMs":626,"aggMs":52,"transitMs":83,"perBuild":[[181,0,0]]}

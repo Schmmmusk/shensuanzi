@@ -1,0 +1,1 @@
+{"kind":"startup","ts":"2026-11-10T20:54:29.215612","host":"S10","marks":[{"name":"T0_main","ms":0},{"name":"T1_run_app","ms":4},{"name":"T4_first_frame","ms":27}]}

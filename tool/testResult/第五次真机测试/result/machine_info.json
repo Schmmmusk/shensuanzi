@@ -1,0 +1,47 @@
+{
+  "host": "L51",
+  "os": "Windows-10-10.0.19041-SP0",
+  "os_build": "10.0.19041",
+  "python": "3.8.4",
+  "arch": "AMD64",
+  "cpu": "11th Gen Intel(R) Core(TM) i5-11500 @ 2.70GHz",
+  "cores_logical": 12,
+  "cpu_mhz": "2712",
+  "ram_gb": 15.7,
+  "disks": [
+    {
+      "drive": "C:",
+      "type": "fixed",
+      "model": "WDC PC SN530 SDBPNPZ-512G-1006"
+    },
+    {
+      "drive": "D:",
+      "type": "fixed"
+    },
+    {
+      "drive": "E:",
+      "type": "fixed"
+    },
+    {
+      "drive": "F:",
+      "type": "fixed"
+    }
+  ],
+  "display_scale": 100,
+  "power_plan_guid": "381b4222-f694-41f0-9685-ff5bb260df2e",
+  "power_plan_name": "ƽ��",
+  "power_plan": "Balanced",
+  "host_media": "真机 WDC PC SN530 SDBPNPZ-512G-1006",
+  "blocked": [
+    "antivirus: 未采集（需 WMI，受限机器常被策略挡）"
+  ],
+  "sources": {
+    "cpu": "registry",
+    "ram": "ctypes",
+    "drives": "ctypes",
+    "disk_model": "powershell",
+    "display_scale": "GetDpiForSystem",
+    "power_plan": "powercfg",
+    "host_media": "人工提供（--host-media）"
+  }
+}

@@ -1,0 +1,48 @@
+PS C:\Users\Administrator> fltmc filters
+
+筛选器名称                      数字实例       高度          框架
+------------------------------  -------------  ------------  -----
+bindflt                                 1       409800         1
+DFFilter                                        389998.99   <过时>
+ahflt                                   6       385250.1       0
+TDFileFilter                            6       370033         0
+sysdiag                                 6       324600         0
+storqosflt                              0       244000         0
+wcifs                                   0       189900         0
+CldFlt                                  0       180451         0
+FileCrypt                               0       141100         0
+npsvctrig                               1        46000         0
+Wof                                     4        40700         0
+FileInfo                                6        40500         0
+PS C:\Users\Administrator> fltmc instances -v F:\
+F:\ 卷的实例:
+
+筛选器                  高度             实例名称          框架   SprtFtrs  VlStatus
+--------------------  ------------  ----------------------  -----   --------  --------
+DFFilter                 389998.99                         <Legacy> 00000004
+ahflt                    385250.1   Ahflt - Top Instance      0     00000004
+TDFileFilter             370033     TDFileFilter Instance     0     00000004
+sysdiag                  324600     sysdiag                   0     0000000c
+Wof                       40700     Wof Instance              0     00000007
+FileInfo                  40500     FileInfo                  0     00000007
+PS C:\Users\Administrator> fltmc instances -v C:\
+C:\ 卷的实例:
+
+筛选器                  高度             实例名称          框架   SprtFtrs  VlStatus
+--------------------  ------------  ----------------------  -----   --------  --------
+bindflt                  409800     bindflt Instance          1     00000007
+DFFilter                 389998.99                         <Legacy> 00000004
+ahflt                    385250.1   Ahflt - Top Instance      0     00000004
+TDFileFilter             370033     TDFileFilter Instance     0     00000004
+sysdiag                  324600     sysdiag                   0     0000000c
+Wof                       40700     Wof Instance              0     00000007
+FileInfo                  40500     FileInfo                  0     00000007
+PS C:\Users\Administrator> Get-Item C:\Windows\System32\drivers\ahflt.sys,C:\Windows\System32\drivers\TDFileFilter.sys | ForEach-Object {"$($_.Name)|$($_.VersionInfo.CompanyName)|$($_.VersionInfo.ProductName)"}
+ahflt.sys|Microsoft Corporation|Microsoft PC Manager (R)
+Get-Item : 找不到路径“C:\Windows\System32\drivers\TDFileFilter.sys”，因为该路径不存在。
+所在位置 行:1 字符: 1
++ Get-Item C:\Windows\System32\drivers\ahflt.sys,C:\Windows\System32\dr ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : ObjectNotFound: (C:\Windows\Syst...DFileFilter.sys:String) [Get
+   -Item], ItemNotFoundException
+    + FullyQualifiedErrorId : PathNotFound,Microsoft.PowerShell.Commands.GetItemCommand

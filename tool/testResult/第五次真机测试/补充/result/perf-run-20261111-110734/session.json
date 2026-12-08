@@ -1,0 +1,64 @@
+{
+  "label": "新的机房真机，配置与先前的真机一致",
+  "started": "2026-11-11T11:07:34",
+  "duration_s": 439.6,
+  "samples": 1241,
+  "actions": [],
+  "interval_s": 0.5,
+  "process": "shensuanzi.exe",
+  "pid": 0,
+  "pid_history": [
+    14044
+  ],
+  "app_version": "0.7.7",
+  "session_note": "win10pro/16G内存/西数固态/火绒核心进程被绑死，无法解除/系统缩放100%/应用缩放125%",
+  "machine": {
+    "host": "L51",
+    "os": "Windows-10-10.0.19041-SP0",
+    "os_build": "10.0.19041",
+    "python": "3.8.4",
+    "arch": "AMD64",
+    "cpu": "11th Gen Intel(R) Core(TM) i5-11500 @ 2.70GHz",
+    "cores_logical": 12,
+    "cpu_mhz": "2712",
+    "ram_gb": 15.7,
+    "disks": [
+      {
+        "drive": "C:",
+        "type": "fixed",
+        "model": "WDC PC SN530 SDBPNPZ-512G-1006"
+      },
+      {
+        "drive": "D:",
+        "type": "fixed"
+      },
+      {
+        "drive": "E:",
+        "type": "fixed"
+      },
+      {
+        "drive": "F:",
+        "type": "fixed"
+      }
+    ],
+    "display_scale": 100,
+    "power_plan_guid": "381b4222-f694-41f0-9685-ff5bb260df2e",
+    "power_plan_name": "ƽ��",
+    "power_plan": "Balanced",
+    "blocked": [
+      "host_media: 未提供 —— 虚拟机里 Guest 推不出宿主物理介质，需人工确认后加 --host-media 记录（影响首启/备份/造数等 I/O 数字的可比性）",
+      "antivirus: 未采集（需 WMI，受限机器常被策略挡）"
+    ],
+    "sources": {
+      "cpu": "registry",
+      "ram": "ctypes",
+      "drives": "ctypes",
+      "disk_model": "powershell",
+      "display_scale": "GetDpiForSystem",
+      "power_plan": "powercfg"
+    }
+  },
+  "db": "F:\\神算子数据\\shensuanzi.db",
+  "db_mb": 498.94,
+  "wal_mb": 0.2
+}

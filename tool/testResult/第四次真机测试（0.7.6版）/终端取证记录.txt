@@ -1,0 +1,113 @@
+PS C:\Users\Administrator> fltmc filters
+
+筛选器名称                      数字实例       高度          框架
+------------------------------  -------------  ------------  -----
+bindflt                                 1       409800         1
+DFFilter                                        389998.99   <过时>
+ahflt                                   6       385250.1       0
+TDFileFilter                            6       370033         0
+sysdiag                                 6       324600         0
+storqosflt                              0       244000         0
+wcifs                                   0       189900         0
+CldFlt                                  0       180451         0
+FileCrypt                               0       141100         0
+npsvctrig                               1        46000         0
+Wof                                     4        40700         0
+FileInfo                                6        40500         0
+PS C:\Users\Administrator> fltmc instances -v F:
+F: 卷的实例:
+
+筛选器                  高度             实例名称          框架   SprtFtrs  VlStatus
+--------------------  ------------  ----------------------  -----   --------  --------
+DFFilter                 389998.99                         <Legacy> 00000004
+ahflt                    385250.1   Ahflt - Top Instance      0     00000004
+TDFileFilter             370033     TDFileFilter Instance     0     00000004
+sysdiag                  324600     sysdiag                   0     0000000c
+Wof                       40700     Wof Instance              0     00000007
+FileInfo                  40500     FileInfo                  0     00000007
+PS C:\Users\Administrator> Get-MpComputerStatus | Select-Object AMRunningMode,RealTimeProtectionEnabled,TamperProtectionSource
+
+AMRunningMode RealTimeProtectionEnabled TamperProtectionSource
+------------- ------------------------- ----------------------
+Not running                       False UI
+
+
+PS C:\Users\Administrator> Set-MpPreference -DisableRealtimeMonitoring $true
+Set-MpPreference : Operation failed with the following error: 0x800106ba. Operation: Set-MpPreference. Target: Disab
+leRealtimeMonitoring.
+所在位置 行:1 字符: 1
++ Set-MpPreference -DisableRealtimeMonitoring $true
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (MSFT_MpPreference:root\Microsoft\...FT_MpPreference) [Set-MpPreference
+   ], CimException
+    + FullyQualifiedErrorId : HRESULT 0x800106ba,Set-MpPreference
+
+PS C:\Users\Administrator> Set-MpPreference -DisableBehaviorMonitoring $true
+Set-MpPreference : Operation failed with the following error: 0x800106ba. Operation: Set-MpPreference. Target: Disab
+leBehaviorMonitoring.
+所在位置 行:1 字符: 1
++ Set-MpPreference -DisableBehaviorMonitoring $true
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (MSFT_MpPreference:root\Microsoft\...FT_MpPreference) [Set-MpPreference
+   ], CimException
+    + FullyQualifiedErrorId : HRESULT 0x800106ba,Set-MpPreference
+
+PS C:\Users\Administrator> Set-MpPreference -DisableIOAVProtection $true
+Set-MpPreference : Operation failed with the following error: 0x800106ba. Operation: Set-MpPreference. Target: Disab
+leIOAVProtection.
+所在位置 行:1 字符: 1
++ Set-MpPreference -DisableIOAVProtection $true
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (MSFT_MpPreference:root\Microsoft\...FT_MpPreference) [Set-MpPreference
+   ], CimException
+    + FullyQualifiedErrorId : HRESULT 0x800106ba,Set-MpPreference
+
+PS C:\Users\Administrator> Set-MpPreference -DisableBlockAtFirstSeen $true
+Set-MpPreference : Operation failed with the following error: 0x800106ba. Operation: Set-MpPreference. Target: Disab
+leBlockAtFirstSeen.
+所在位置 行:1 字符: 1
++ Set-MpPreference -DisableBlockAtFirstSeen $true
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (MSFT_MpPreference:root\Microsoft\...FT_MpPreference) [Set-MpPreference
+   ], CimException
+    + FullyQualifiedErrorId : HRESULT 0x800106ba,Set-MpPreference
+
+PS C:\Users\Administrator> Set-MpPreference -MAPSReporting 0
+Set-MpPreference : Operation failed with the following error: 0x800106ba. Operation: Set-MpPreference. Target: MAPS_
+MAPSReporting.
+所在位置 行:1 字符: 1
++ Set-MpPreference -MAPSReporting 0
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (MSFT_MpPreference:root\Microsoft\...FT_MpPreference) [Set-MpPreference
+   ], CimException
+    + FullyQualifiedErrorId : HRESULT 0x800106ba,Set-MpPreference
+
+PS C:\Users\Administrator> Set-MpPreference -SubmitSamplesConsent 2
+Set-MpPreference : Operation failed with the following error: 0x800106ba. Operation: Set-MpPreference. Target: Submi
+tSamplesConsent.
+所在位置 行:1 字符: 1
++ Set-MpPreference -SubmitSamplesConsent 2
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (MSFT_MpPreference:root\Microsoft\...FT_MpPreference) [Set-MpPreference
+   ], CimException
+    + FullyQualifiedErrorId : HRESULT 0x800106ba,Set-MpPreference
+
+PS C:\Users\Administrator> Set-MpPreference -EnableControlledFolderAccess Disabled
+Set-MpPreference : Operation failed with the following error: 0x800106ba. Operation: Set-MpPreference. Target: Enabl
+eControlledFolderAccess.
+所在位置 行:1 字符: 1
++ Set-MpPreference -EnableControlledFolderAccess Disabled
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (MSFT_MpPreference:root\Microsoft\...FT_MpPreference) [Set-MpPreference
+   ], CimException
+    + FullyQualifiedErrorId : HRESULT 0x800106ba,Set-MpPreference
+
+PS C:\Users\Administrator> Set-MpPreference -ScanScheduleDay 8
+Set-MpPreference : Operation failed with the following error: 0x800106ba. Operation: Set-MpPreference. Target: Scan_
+ScheduleDay.
+所在位置 行:1 字符: 1
++ Set-MpPreference -ScanScheduleDay 8
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (MSFT_MpPreference:root\Microsoft\...FT_MpPreference) [Set-MpPreference
+   ], CimException
+    + FullyQualifiedErrorId : HRESULT 0x800106ba,Set-MpPreference
