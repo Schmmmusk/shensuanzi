@@ -68,16 +68,5 @@ packages/shensuanzi_app/build/test_cache/build/fa875cea96ff9eb23bebfb51f104f901.
 /tool/testResult/第三台真机测试/
 
 # 暂时不推送的内容
-docs/Post Script/*
-tool/testResult/第四次真机测试（0.7.6版）
-tool/testResult/虚拟机测试结果（新版本）
-tool/testResult/虚拟机测试结果（有3d加速）
-tool/testResult/第五次真机测试/
-tool/testResult/*.zip
-tool/testResult/虚拟机测试（仅启动）/
-tool/testResult/第六次真机测试/
 flutter_01.png
-tool/testResult/数据找回界面假死补充/*
-tool/testResult/真实用户反馈补充/*
 docs/界面精修前截图/34414144_093259858109_2.jpg
-tool/testResult/真实用户体验数据
