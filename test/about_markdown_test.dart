@@ -83,4 +83,20 @@ void main() {
     expect(find.textContaining('|'), findsNothing, reason: '管道符不许原样出现在界面上');
     expect(find.textContaining('#'), findsNothing, reason: '井号不许原样出现在界面上');
   });
+
+  test('硬换行：行尾反斜杠 ⇒ 段落内保留换行，不并成一行', () {
+    final List<MdBlock> blocks = parseMarkdown('Conroe Sith\\\n于2026年12月');
+    final MdParagraph p = blocks.whereType<MdParagraph>().single;
+    expect(p.text, 'Conroe Sith\n于2026年12月');
+  });
+
+  test('硬换行：行尾两个空格也算（标准 Markdown 写法）', () {
+    final List<MdBlock> blocks = parseMarkdown('第一行  \n第二行');
+    expect(blocks.whereType<MdParagraph>().single.text, '第一行\n第二行');
+  });
+
+  test('普通换行仍并成一行（不许把整段切碎）', () {
+    final List<MdBlock> blocks = parseMarkdown('第一行\n第二行');
+    expect(blocks.whereType<MdParagraph>().single.text, '第一行 第二行');
+  });
 }

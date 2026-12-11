@@ -54,8 +54,14 @@ Future<AboutDocument> loadAboutDocument(
   String fileName, {
   List<Directory>? searchDirs,
   bool assetFallback = true,
+  bool assetOnly = false,
 }) async {
-  final List<Directory> dirs = searchDirs ?? _defaultSearchDirs();
+  // [assetOnly]（2026-12-11，用户裁定）：**只读安装包内的资产，不碰磁盘**。
+  // 用在「开发人员 / 致谢 / 开发者后记」三篇文稿上 —— 它们代表作者本人的话，
+  // 若允许从 exe 旁边读，任何人改一个 txt 就能伪造作者的口吻。
+  final List<Directory> dirs = assetOnly
+      ? const <Directory>[]
+      : (searchDirs ?? _defaultSearchDirs());
   final List<String> searched = <String>[];
   for (final Directory dir in dirs) {
     final File file = File('${dir.path}${Platform.pathSeparator}$fileName');

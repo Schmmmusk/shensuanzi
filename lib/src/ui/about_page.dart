@@ -331,6 +331,8 @@ class _ProgramDocumentPage extends StatefulWidget {
     this.searchDirs,
     this.markdown = false,
     this.assetFallback = true,
+    this.assetOnly = false,
+    this.dropLeadingH1 = false,
   });
 
   final String title;
@@ -346,6 +348,13 @@ class _ProgramDocumentPage extends StatefulWidget {
   /// 磁盘读不到时是否退到包内资产（见 `about_document.dart`）
   final bool assetFallback;
 
+  /// **只读包内资产**（不碰磁盘）。三篇文稿用这个：防止有人在安装目录里
+  /// 放一个同名文件冒充作者的话。
+  final bool assetOnly;
+
+  /// 去掉正文开头的 `# 一级标题` —— 页面顶部已有标题，不要重复。
+  final bool dropLeadingH1;
+
   @override
   State<_ProgramDocumentPage> createState() => _ProgramDocumentPageState();
 }
@@ -355,6 +364,7 @@ class _ProgramDocumentPageState extends State<_ProgramDocumentPage> {
     widget.fileName,
     searchDirs: widget.searchDirs,
     assetFallback: widget.assetFallback,
+    assetOnly: widget.assetOnly,
   );
 
   @override
@@ -381,18 +391,37 @@ class _ProgramDocumentPageState extends State<_ProgramDocumentPage> {
             return _missing(theme, doc);
           }
           if (widget.markdown) {
+            List<MdBlock> blocks = parseMarkdown(doc.text!);
+            if (widget.dropLeadingH1 && blocks.isNotEmpty) {
+              final MdBlock first = blocks.first;
+              if (first is MdHeading && first.level == 1) {
+                blocks = blocks.sublist(1);
+              }
+            }
             return SingleChildScrollView(
               key: const Key('about-document-text'),
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-              child: MarkdownView(parseMarkdown(doc.text!)),
+              // 2026-12-11（用户）：**正文限宽**，策略同用户手册（640），
+              // 比它宽 20% ⇒ 768。宽屏上长行不跨整屏，读起来才像一篇文章。
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 768),
+                  child: MarkdownView(blocks),
+                ),
+              ),
             );
           }
           return SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-            child: SelectableText(
-              doc.text!,
-              key: const Key('about-document-text'),
-              style: const TextStyle(height: 1.7, fontSize: 13),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 768),
+                child: SelectableText(
+                  doc.text!,
+                  key: const Key('about-document-text'),
+                  style: const TextStyle(height: 1.7, fontSize: 13),
+                ),
+              ),
             ),
           );
         },
@@ -433,126 +462,44 @@ class _ProgramDocumentPageState extends State<_ProgramDocumentPage> {
   }
 }
 
-/// 纯文本子页（开发人员 / 致谢 / 后记共用外壳）。
-class _TextSubPage extends StatelessWidget {
-  const _TextSubPage({required this.title, required this.sections});
-
-  final String title;
-
-  /// 段落：`(小标题, 正文)`。小标题为 `null` 时只有正文。
-  final List<(String?, String)> sections;
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final Color secondary = theme.textTheme.bodySmall?.color ?? Colors.black54;
-    return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                for (final (String?, String) section in sections) ...<Widget>[
-                  if (section.$1 != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4, bottom: 8),
-                      child: Text(
-                        section.$1!,
-                        style: theme.textTheme.titleMedium,
-                      ),
-                    ),
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 16),
-                    child: Text(
-                      section.$2,
-                      style: TextStyle(height: 1.9, color: secondary),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 开发人员。
-///
-/// ⚠️ 名单**按 Git 提交记录**列，不编造角色分工（谁负责哪块只有你们自己知道）。
 class DevelopersPage extends StatelessWidget {
   const DevelopersPage({super.key});
 
   @override
-  Widget build(BuildContext context) => const _TextSubPage(
+  Widget build(BuildContext context) => const _ProgramDocumentPage(
     title: '开发人员',
-    sections: <(String?, String)>[
-      (null, '神算子由以下人员开发与维护（按 Git 提交记录整理，排名不分先后）：'),
-      ('主要作者', 'fdapts（1142004097@qq.com）'),
-      ('协作开发', 'lonstarcat（kbakihito@gmail.com）'),
-      ('项目维护', 'fdatps（cedarandjoy@163.com）· Schmmmusk'),
-      (null, '联系与反馈：GitHub / Gitee 的 issue，或发邮件到 cedarandjoy@163.com。'),
-    ],
+    fileName: 'docs/Post Script/开发人员名单.md',
+    missingHint: '名单应该打在这个位置：',
+    markdown: true,
+    assetOnly: true,
+    dropLeadingH1: true,
   );
 }
 
-/// 致谢。
 class ThanksPage extends StatelessWidget {
   const ThanksPage({super.key});
 
   @override
-  Widget build(BuildContext context) => const _TextSubPage(
+  Widget build(BuildContext context) => const _ProgramDocumentPage(
     title: '致谢',
-    sections: <(String?, String)>[
-      (null, '这个软件站在很多人的肩膀上：'),
-      (
-        '开源项目',
-        'Flutter 与 Dart（UI 框架与语言）、SQLite（数据库引擎），'
-            '以及 THIRD_PARTY.md 里列出的每一个包 —— 它们的作者把工具免费交出来，'
-            '才有"一个人也能做桌面软件"的可能。',
-      ),
-      (
-        '使用建议',
-        '感谢每一位愿意把真实记账流程讲清楚的店主：'
-            '「字要够大」「别让我自己加」「账要对得上」这些要求，'
-            '才是这个软件今天的样子。',
-      ),
-    ],
+    fileName: 'docs/Post Script/致谢名单.md',
+    missingHint: '致谢名单应该打在这个位置：',
+    markdown: true,
+    assetOnly: true,
+    dropLeadingH1: true,
   );
 }
 
-/// 开发者后记。
-///
-/// ⚠️ 这里的文字取自项目自己的设计记录（离线优先 / 面向中老年 / 数据归用户），
-/// **不是**杜撰的个人经历。作者若要写自己的话，直接替换本页文本即可。
 class PostscriptPage extends StatelessWidget {
   const PostscriptPage({super.key});
 
   @override
-  Widget build(BuildContext context) => const _TextSubPage(
+  Widget build(BuildContext context) => const _ProgramDocumentPage(
     title: '开发者后记',
-    sections: <(String?, String)>[
-      (
-        null,
-        '做这个软件，是因为见过太多小店的账本：一个硬皮本、一支圆珠笔，'
-            '月底对一次账要花一晚上，还常常对不上。',
-      ),
-      (
-        '三个不肯让步的选择',
-        '① 离线优先 —— 店里断网也得能开单，数据只存在你自己的电脑上；\n'
-            '② 字要大、按钮要大 —— 这个软件是给五十岁以上的人用的，不是给程序员用的；\n'
-            '③ 账要对得上 —— 每一笔钱、每一件货都有流水，能翻到原始的录入单位。',
-      ),
-      (
-        '关于长期',
-        '软件以 AGPL-3.0 开源：就算有一天不再维护，'
-            '数据和源码都在你手里，谁都可以接着做下去。',
-      ),
-    ],
+    fileName: 'docs/Post Script/开发者后记.md',
+    missingHint: '后记应该打在这个位置：',
+    markdown: true,
+    assetOnly: true,
+    dropLeadingH1: true,
   );
 }

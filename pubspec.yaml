@@ -120,6 +120,13 @@ flutter:
     - assets/app_icon.png
     - LICENSE
     - THIRD_PARTY.md
+    # 2026-12-11：关于页的三篇文稿（开发人员 / 致谢 / 开发者后记）。
+    # ⚠️ **只打进安装包内的资产，不复制到安装目录** —— 用户裁定：
+    # 放在 exe 旁边会被人随手改掉（改一句"承诺"就能冒充作者的话）。
+    # 资产在 app.so / data 里，改它等于改程序，不再是"改一个文本文件"。
+    - "docs/Post Script/开发人员名单.md"
+    - "docs/Post Script/致谢名单.md"
+    - "docs/Post Script/开发者后记.md"
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

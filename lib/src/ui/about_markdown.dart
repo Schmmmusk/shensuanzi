@@ -67,11 +67,21 @@ class MdRule extends MdBlock {
 List<MdBlock> parseMarkdown(String source) {
   final List<String> lines = source.replaceAll('\r\n', '\n').split('\n');
   final List<MdBlock> blocks = <MdBlock>[];
-  final List<String> paragraph = <String>[];
+  // 段落内的行：`(文本, 是否硬换行)`。
+  // 2026-12-11：支持**硬换行**（行尾两个空格，或行尾一个 `\`）——
+  // 用在"必须断开、但不该变成两段"的地方（后记的署名与日期）。
+  final List<(String, bool)> paragraph = <(String, bool)>[];
 
   void flushParagraph() {
     if (paragraph.isEmpty) return;
-    blocks.add(MdParagraph(paragraph.join(' ')));
+    final StringBuffer buffer = StringBuffer();
+    for (int k = 0; k < paragraph.length; k++) {
+      buffer.write(paragraph[k].$1);
+      if (k < paragraph.length - 1) {
+        buffer.write(paragraph[k].$2 ? '\n' : ' ');
+      }
+    }
+    blocks.add(MdParagraph(buffer.toString()));
     paragraph.clear();
   }
 
@@ -154,7 +164,14 @@ List<MdBlock> parseMarkdown(String source) {
       continue;
     }
 
-    paragraph.add(trimmed);
+    // 硬换行标记：行尾两个空格（标准 Markdown）或行尾 `\`（更好看见、不易被编辑器吃掉）
+    final bool hardBreak = raw.endsWith('  ') || trimmed.endsWith('\\');
+    paragraph.add((
+      trimmed.endsWith('\\')
+          ? trimmed.substring(0, trimmed.length - 1).trimRight()
+          : trimmed,
+      hardBreak,
+    ));
     i++;
   }
   flushParagraph();
@@ -230,13 +247,10 @@ class MarkdownView extends StatelessWidget {
         child: Table(
           key: const Key('about-markdown-table'),
           border: TableBorder.all(color: theme.dividerColor, width: 0.6),
-          columnWidths: const <int, TableColumnWidth>{
-            // 第一列是组件名，窄一些；其余按内容分配
-            0: FlexColumnWidth(2),
-            1: FlexColumnWidth(1),
-            2: FlexColumnWidth(1),
-            3: FlexColumnWidth(2),
-          },
+          // 列宽按**列数**分配（2026-12-11）：原来是写死的 4 列权重
+          // （2:1:1:2，为 `THIRD_PARTY.md` 调的），套到 3 列的表上会让最后一列
+          // 只剩 1/4 宽 —— 后记里的「解读」「落地」两列被压成一行三四个字。
+          columnWidths: _columnWidths(rows.first.length),
           children: <TableRow>[
             for (int r = 0; r < rows.length; r++)
               TableRow(
@@ -291,3 +305,24 @@ class MarkdownView extends StatelessWidget {
     );
   }
 }
+
+/// 表格列宽：**按列数给不同权重**（第一列通常是短标签，最后一列通常最长）。
+Map<int, TableColumnWidth> _columnWidths(int columns) => switch (columns) {
+  1 => const <int, TableColumnWidth>{0: FlexColumnWidth(1)},
+  2 => const <int, TableColumnWidth>{
+    0: FlexColumnWidth(1.6),
+    1: FlexColumnWidth(1),
+  },
+  3 => const <int, TableColumnWidth>{
+    0: FlexColumnWidth(1),
+    1: FlexColumnWidth(1.2),
+    2: FlexColumnWidth(1.8),
+  },
+  _ => const <int, TableColumnWidth>{
+    // 4 列及以上：沿用为 `THIRD_PARTY.md` 调的旧权重
+    0: FlexColumnWidth(2),
+    1: FlexColumnWidth(1),
+    2: FlexColumnWidth(1),
+    3: FlexColumnWidth(2),
+  },
+};
