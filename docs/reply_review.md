@@ -25615,3 +25615,129 @@ root 733 / core 930 / host 257 / app 549 / analyze 0。
 
 `analyze 0` · root **743**（+5）· core 923 · host 257 · app 549。
 
+---
+
+### 一百九十三、2026-12-12 **1.0.0 发版准备：bump + 首个 MSI + 文稿改「编进代码」**
+
+用户签字放行 1.0.0，并指出 README 里「计划中：安装包」该兑现了。
+
+#### ① 版本号（五处 + 手册）
+
+| 位置 | 改后 |
+|---|---|
+| `pubspec.yaml` | `1.0.0+19` |
+| `shensuanzi_app/lib/src/version.dart` | `value = '1.0.0'` · `build = 19` · `display = 'v1.0.0（第十九个可部署版本）'` |
+| `windows/runner/Runner.rc` | `ProductVersion "1.0.0"` |
+| `packaging/使用说明.txt` | `神算子 v1.0.0（第十九个可部署版本）` |
+| `README.md` | 版本行 + 「安装包已提供」 |
+| `packaging/用户手册.html` | 重新生成（21 章，版本戳 v1.0.0） |
+
+`version_test` 6 条全绿（它比对 pubspec / display 限定词 / Runner.rc）。
+
+#### ② 首个 MSI（兑现「计划中」）
+
+- 工具：**WiX 6.0.2**（`~/.dotnet/tools/wix.exe`，用户建议装的就是这个，环境里已有）；
+- 新增 `packaging/installer.wxs` + `packaging/make_msi.py`；
+- 输入**就是便携包 zip**（不另扫 Release，避免两处分头收集）；
+- `perMachine` 装到 `Program Files\神算子`，开始菜单 + 桌面快捷方式，同 `UpgradeCode` 覆盖升级，
+  **卸载不碰账本**；
+- 产出 `build/dist/shensuanzi-1.0.0-x64.msi`（13.9 MB）+ `.sha256`，中间产物（`.wixpdb`）留在暂存目录。
+
+**踩坑（值得记）**：per-machine 安装 + 快捷方式，组件 KeyPath **必须是 HKCU**。
+用 HKLM 会被 ICE38 / ICE43 / ICE57 三条同时拦下；`wix msi validate` 现在 **0 error**。
+
+#### ③ 发现并改正一处「防篡改」的错误认知
+
+上一轮我说「资产编在 app.so 里、改它等于改程序」——**对 Windows 不成立**：
+Flutter 的 `data/flutter_assets/**` 就是普通文件，三篇文稿会以 `.md` 落在安装目录，
+照样能被改。用户的要求（别把原文件放安装目录）**没有被真正满足**。
+
+**改法**：新增 `tool/gen_postscript.dart`，把三篇 md 生成
+`lib/src/ui/postscript_text.g.dart`（`const String`，随 `app.so` 编译进程序）。
+页面改为 `_StaticDocumentPage`；`pubspec.yaml` 撤掉三份资产；`assetOnly` 参数随之删除。
+**单一来源仍是 md**：新增测试比对「生成物 vs 原文」，改了稿忘了重生成就红。
+
+#### ④ 产物与校验
+
+| 文件 | SHA256（前 12 位） |
+|---|---|
+| `shensuanzi-1.0.0-x64.msi` | `e801e2030d0b` |
+| `神算子-v1.0.0-win64.zip` | `1f5ec9ce4722` |
+
+#### ⑤ 门禁
+
+`analyze 0` · root **742** · core 923 · host 257 · app 549。
+
+---
+
+### 一百九十四、2026-12-12 **1.0.0 产物重出：两条「假绿」被拦下**
+
+#### ① `flutter build` 报成功但 `app.so` 没更新
+
+11:03 那次 `flutter build windows --release` 打印了 `√ Built`，**`app.so` 时间戳却还是 10:58**
+—— 生成的 `postscript_text.g.dart`（11:01）没进包。
+`make_release.py` 的新鲜度检查**当场拦下**（「产物是旧的：lib/src/ui/postscript_text.g.dart」）。
+
+**处置**：`flutter clean` → 重建（73 s）→ `app.so` 变为 11:06 → 重新打包。
+**教训**：**「构建成功」不等于「产物是新的」**；发布前只认 `make_release.py` 的新鲜度检查
+（它比人眼与构建日志都可靠）。
+
+#### ② 管道吃掉了退出码
+
+`make_release.py 2>&1 | grep … | head` 里，`&&` 绑定的是最后一个命令（`head`），
+于是**打包失败也继续往下跑**，MSI 用的是旧 zip。改法：**先单独跑、看退出码**，
+再串联下一步。这条已记在 `docs/windows_build.md` §8.2 的 MSI 段旁。
+
+#### ③ 最终产物（11:07）
+
+| 文件 | SHA256 |
+|---|---|
+| `shensuanzi-1.0.0-x64.msi` | `8d18d285242b…`（`wix msi validate` **0 error**） |
+| `神算子-v1.0.0-win64.zip` | `62dc63275d15…` |
+
+#### ④ 门禁
+
+`analyze 0` · root **742** · core 923 · host 257 · app 549。
+
+---
+
+### 一百九十五、2026-12-12 **安装包体验修正：中文向导 / 元信息 / 卸载入口 / 维护模式**
+
+用户首次实测 MSI 报四条，逐条处置。
+
+#### ① 元信息「杂乱」
+
+- 「说明」原来是 MSI 默认英文句 ⇒ 已写中文（`SummaryInformation/@Description`）+ 关键词；
+- 「作者」= Manufacturer（Conroe Sith）✅；
+- ⚠️ **「标题」这一栏改不了**：WiX 6 的 `SummaryInformation` **不接受 `Title` / `Subject` / `Author`**
+  （实测 WIX0004），资源管理器仍显示 `Installation Database`。要改只能 MSI API 后处理，暂不做，已写进
+  `docs/windows_build.md` §8.2。
+
+#### ② 没有许可页 / 安装位置
+
+加 `WixUI_InstallDir`（许可 → 安装位置 → 安装 → 完成）+ **中文语言包**。
+WiX 6 的 UI 扩展**只带英文**，`-loc packaging/wix/WixUI_zh-CN.wxl`（用户 2026-12-12 自取）。
+许可页 = `packaging/license.rtf`（**中文要点 + AGPL 原文**，由 `LICENSE` 生成）。
+
+#### ③ 卸载入口难找
+
+开始菜单加「卸载神算子」（`msiexec /x [ProductCode]`），描述写明「不会删除你的账本」。
+
+#### ④ 双击 MSI 又静默装一遍
+
+那是**无 UI 的 MSI** 的行为（直接进维护模式、无界面）。有向导后双击 = 中文维护页
+（修复 / 删除），不再是静默重装。
+
+#### ⑤ 踩坑两条（都是"改不了"的硬边界）
+
+| 现象 | 根因 |
+|---|---|
+| `error WIX0349: The code page '65001' is invalid for summary information` | MSI 摘要信息**只接受 ANSI 代码页** ⇒ `Package/@Codepage` 必须是 **936** |
+| `error WIX0091: Duplicate Property 'ARPNOMODIFY'` | `WixUI` 自己会设，别重复声明 |
+
+#### ⑥ 产物
+
+`build/dist/shensuanzi-1.0.0-x64.msi` 14.2 MB · sha256 `015a6186d331…` · `wix msi validate` **0 error**。
+反编译核对：`欢迎使用…安装向导` / `已准备好安装` / `更改、修复或删除安装` 等**均为中文**，
+`Text="Click …"` 残留 **0**。
+

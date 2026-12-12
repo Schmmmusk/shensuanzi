@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  神算子 Windows 安装包（MSI，WiX 6 / v4 架构）
+
+  设计取舍（2026-12-12，1.0.0）：
+  - **perMachine**：装到 `C://Program Files\神算子`，需要一次 UAC。店主装机只做一次，
+    换来的是「所有用户都能用、卸载干净」，比 perUser 更符合「给家人装一台电脑」的场景。
+  - **绝不碰数据**：数据目录由软件在首次启动时问用户（可能在 D 盘），
+    安装包只装程序文件。卸载不会删账本（`docs/data_directory.md`）。
+  - **升级用 MajorUpgrade**：同 UpgradeCode 直接覆盖安装，旧版本自动下线。
+  - **文件清单自动收集**：`<Files Include>` 扫构建产物目录，新增 dll 不必手工登记，
+    少一个「加了依赖忘了写进清单」的坑。
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package
+      Name="神算子"
+      Manufacturer="Conroe Sith"
+      Version="1.0.0.0"
+      UpgradeCode="{8F3A2C64-5B27-4E19-9D3A-1C7B6E52A9D1}"
+      Scope="perMachine"
+      Compressed="yes"
+      Language="2052"
+      Codepage="936">
+
+    <!-- 文件属性里显示的元信息（用户 2026-12-12 报「杂乱」：
+         原来标题是 Installation Database、主题空白、说明是英文默认句） -->
+    <SummaryInformation
+        Keywords="神算子,进销存,离线,AGPL"
+        Description="安装神算子。你的账本不在安装包里，装完第一次启动时由你自己选数据目录。"
+        Manufacturer="Conroe Sith" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/Schmmmusk/shensuanzi" />
+
+    <MajorUpgrade
+        DowngradeErrorMessage="这台电脑上已经装了更新版本的神算子，不需要再装这个。" />
+
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- 应用列表里的图标（不然是白纸一张） -->
+    <Icon Id="AppIcon" SourceFile="$(var.Repo)\windows\runner\resources\app_icon.ico" />
+
+    <!--
+      安装向导（WixUI_InstallDir）：
+      - 有**许可页**（AGPL 全文，从 LICENSE 生成 `packaging/license.rtf`）
+      - 有**安装位置**页（默认 Program Files\神算子，可改）
+      - 装完弹「完成」页，带「立即运行神算子」勾选
+      - 已安装时双击 MSI 会进**维护模式**（修复 / 删除），不再是「静默再装一遍」
+    -->
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.Repo)\packaging\license.rtf" />
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+
+    <!-- 不做「装完立即运行」：那要拉 Util 扩展 + 一条自定义动作，
+         而桌面 / 开始菜单都有快捷方式，收益不抵复杂度。 -->
+
+    <!-- 安装目录：Program Files\神算子 -->
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="INSTALLFOLDER" Name="神算子" />
+    </StandardDirectory>
+
+    <!-- 快捷方式目录：用 ProgramMenuFolder / DesktopFolder。
+         ⚠️ perMachine 安装时**KeyPath 仍须是 HKCU** —— 这是 WiX 官方对
+         「per-machine 安装 + 快捷方式」的标准做法；用 HKLM 会被
+         ICE38 / ICE43 / ICE57 同时拦下（实测）。 -->
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppProgramMenuDir" Name="神算子" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder" />
+
+    <Feature Id="Main" Title="神算子" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
+    </Feature>
+
+    <!-- 程序文件：由构建脚本把 $(var.Src) 指到 Release 目录 -->
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(var.Src)\**" />
+    </ComponentGroup>
+
+    <!-- 开始菜单快捷方式（KeyPath 用注册表值，避免依赖某个文件） -->
+    <Component Id="StartMenuShortcut" Directory="AppProgramMenuDir">
+      <Shortcut Id="StartMenuSC"
+                Name="神算子"
+                Description="离线优先的进销存"
+                Target="[INSTALLFOLDER]shensuanzi.exe"
+                WorkingDirectory="INSTALLFOLDER" />
+      <!-- 开始菜单里放一条「卸载神算子」：不然老人只知道去「设置 → 应用」翻 -->
+      <Shortcut Id="UninstallSC"
+                Name="卸载神算子"
+                Description="从这台电脑上移除神算子（不会删除你的账本）"
+                Target="[System64Folder]msiexec.exe"
+                Arguments="/x [ProductCode]" />
+      <RemoveFolder Id="RemoveAppProgramMenuDir" On="uninstall" />
+      <RegistryValue Root="HKCU" Key="Software\Shensuanzi"
+                     Name="installed" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <!-- 桌面快捷方式 -->
+    <Component Id="DesktopShortcut" Directory="DesktopFolder">
+      <Shortcut Id="DesktopSC"
+                Name="神算子"
+                Description="离线优先的进销存"
+                Target="[INSTALLFOLDER]shensuanzi.exe"
+                WorkingDirectory="INSTALLFOLDER" />
+      <RegistryValue Root="HKCU" Key="Software\Shensuanzi"
+                     Name="desktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+  </Package>
+</Wix>

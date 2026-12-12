@@ -305,6 +305,31 @@ flutter build windows --release
 python packaging\make_release.py
 ```
 
+**要出 MSI 安装包**，在上面两步之后加一条（需要 WiX 6）：
+
+```bat
+python packaging\make_msi.py
+```
+
+- 前置：`dotnet tool install --global wix --version 6.*`（本机已装 6.0.2）；
+- 输入**就是上一步产出的 zip**（不另扫 `Release/`，避免两处分头收集导致清单不一致）；
+- 产出 `build/dist/shensuanzi-<版本>-x64.msi` + `.sha256`；
+- 打包器 `perMachine` 装到 `Program Files\神算子`，**卸载不碰账本**；同 `UpgradeCode`
+  支持覆盖升级；
+- **安装向导是中文**：`WixUI_InstallDir`（许可 → 安装位置 → 安装 → 完成）+ 官方语言包
+  `-loc packaging/wix/WixUI_zh-CN.wxl`（WiX 6 的 UI 扩展**只带英文**，这个 wxl 要自己取：
+  `https://raw.githubusercontent.com/wixtoolset/wix/main/src/ext/UI/wixlib/WixUI_zh-CN.wxl`）；
+- **许可页** = `packaging/license.rtf`（中文要点 + AGPL 原文）。改 `LICENSE` 后要重新生成它；
+- 开始菜单里有「卸载神算子」（`msiexec /x`）—— 老人不必翻「设置 → 应用」；
+- 包代码页 **936**（GBK）：`0x34` 类错误（"code page invalid for summary information"）
+  是因为写了 65001 —— MSI 摘要信息不接受 UTF-8 代码页；
+- ⚠️ **「标题」那一栏改不了**：WiX 6 的 `SummaryInformation` 只开放
+  `Description` / `Keywords` / `Manufacturer`，资源管理器里仍显示 `Installation Database`。
+  要改得用 MSI API 后处理（`MsiSummaryInfoSetProperty`），暂不做；
+- 校验：`wix msi validate build/dist/shensuanzi-<版本>-x64.msi` 必须 **0 error**
+  （ICE38/43/57 是「per-machine 安装 + 快捷方式 KeyPath」的经典坑：
+  快捷方式组件的 KeyPath **必须是 HKCU**，实测用 HKLM 会被三条 ICE 同时拦下）。
+
 > ⚠️ **报 `LNK1104: 无法打开文件 ...shensuanzi.exe` = 旧 exe 被占用**，不是构建坏了：
 > ① 软件本体还开着（先退出神算子）；② **「文件属性」对话框开着也会锁** ——
 > 资源管理器在属性页打开期间持有文件句柄（2026-09-29 真实踩过：
