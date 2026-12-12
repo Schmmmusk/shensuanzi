@@ -25741,3 +25741,35 @@ WiX 6 的 UI 扩展**只带英文**，`-loc packaging/wix/WixUI_zh-CN.wxl`（用
 反编译核对：`欢迎使用…安装向导` / `已准备好安装` / `更改、修复或删除安装` 等**均为中文**，
 `Text="Click …"` 残留 **0**。
 
+---
+
+### 一百九十六、2026-12-12 **v1.0.0 发布 + 仓库瘦身（1.8 GB → 108 MB）**
+
+用户：MSI 五项验证全过、Android 包也打了 ⇒ 可以发布；随后清理环境，只留源代码。
+
+#### ① 清理明细（都在项目目录内，**先存档再删**）
+
+| 项 | 处理 | 体积 |
+|---|---|---|
+| `build/`（含 `dist`、`msi_stage`、windows 产物） | **发布产物先拷到 `D://shensuanzi//发布存档//v1.0.0//`**，再整体删除 | 1.2 GB |
+| `.dart_tool/`（根 + 3 个包） | 删（`dart pub get` 可重建） | 164 M + 3×36 M |
+| `packages/*/build/` | 删 | 21 M |
+| `windows/flutter/ephemeral/` | 删（构建时重建） | 256 M |
+| `android/.gradle`、`android/build` | 删 | 25 M |
+| `.dsh_acceptance/`（验收运行的 appdata/日志） | 删 | 14 M |
+| `.idea/`、`.vscode/` | 删（IDE 本地配置，未入库） | — |
+| `pubspec.lock` 的 `http` sha256 漂移 | **回滚**（镜像源导致的假变更） | — |
+
+**结果：1.8 GB → 108 MB**（其中 `.git` 56 M、`tool/testResult` 12 M、截图 6.8 M）。
+
+#### ② 新增/修改的规则
+
+- `.gitignore` 增 `.shensuanzi.lock`（跑真实用户数据时的锁文件）；
+- `docs/testing.md` 在第一条 `dart pub get` 旁注明「清理后必须先跑这条」；
+- `README` 增「维护状态」一段（功能冻结 + 判据指向本快照）。
+
+#### ③ 待用户决定的仓库变更
+
+`tool/testResult/`**已入库 12 M**（早期压测与「真实用户体验数据」，含真实数据）。
+是否 `git rm --cached` 并从仓库移除 → 用户裁定；未动。
+

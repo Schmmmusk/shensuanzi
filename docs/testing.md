@@ -32,6 +32,7 @@ dart format --set-exit-if-changed --output=none lib test packages tool
 # 数据层
 cd packages/shensuanzi_core
 dart pub get      # ← 别漏：test 是 dev_dependency，不装就报 "Could not find package test"
+                  #    发布后仓库清理过（`.dart_tool/` 全删）⇒ 任何测试/构建前都先跑这一条
 dart test
 
 # 主机端
