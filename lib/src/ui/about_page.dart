@@ -28,6 +28,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'about_document.dart';
+import 'postscript_text.g.dart';
 import 'about_markdown.dart';
 
 /// 关于页（门户）。纯展示，无回调、无全局状态。
@@ -319,6 +320,45 @@ class ThirdPartyPage extends StatelessWidget {
   );
 }
 
+/// **编进代码的文稿页**（开发人员 / 致谢 / 后记）。
+///
+/// 为什么不是读文件/读资产：Windows 上 Flutter 的资产就是 `data/flutter_assets`
+/// 里的普通文件 —— 改一个同名 .md 就能冒充作者的话（用户 2026-12-11 明确要求
+/// 别把原文件放安装目录）。编进 `app.so` 之后，改它等于改程序。
+///
+/// 单一来源仍是 `docs/Post Script/*.md`：`tool/gen_postscript.dart` 生成
+/// `postscript_text.g.dart`，测试比对两者，谁改了原文忘了重生成就红。
+class _StaticDocumentPage extends StatelessWidget {
+  const _StaticDocumentPage({required this.title, required this.markdown});
+
+  final String title;
+  final String markdown;
+
+  @override
+  Widget build(BuildContext context) {
+    final List<MdBlock> blocks = parseMarkdown(markdown);
+    // 页面顶部已有标题 ⇒ 丢掉正文开头的一级标题，别重复一遍
+    final List<MdBlock> body =
+        blocks.isNotEmpty &&
+            blocks.first is MdHeading &&
+            (blocks.first as MdHeading).level == 1
+        ? blocks.sublist(1)
+        : blocks;
+    return Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 768),
+            child: MarkdownView(body),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// 读「程序文件夹里的文本文件」并展示（长文本可滚，读不到有兜底）。
 ///
 /// 磁盘读是同步的；只有**磁盘上没有**时才异步读一次安装包内的资产
@@ -331,8 +371,6 @@ class _ProgramDocumentPage extends StatefulWidget {
     this.searchDirs,
     this.markdown = false,
     this.assetFallback = true,
-    this.assetOnly = false,
-    this.dropLeadingH1 = false,
   });
 
   final String title;
@@ -348,13 +386,6 @@ class _ProgramDocumentPage extends StatefulWidget {
   /// 磁盘读不到时是否退到包内资产（见 `about_document.dart`）
   final bool assetFallback;
 
-  /// **只读包内资产**（不碰磁盘）。三篇文稿用这个：防止有人在安装目录里
-  /// 放一个同名文件冒充作者的话。
-  final bool assetOnly;
-
-  /// 去掉正文开头的 `# 一级标题` —— 页面顶部已有标题，不要重复。
-  final bool dropLeadingH1;
-
   @override
   State<_ProgramDocumentPage> createState() => _ProgramDocumentPageState();
 }
@@ -364,7 +395,6 @@ class _ProgramDocumentPageState extends State<_ProgramDocumentPage> {
     widget.fileName,
     searchDirs: widget.searchDirs,
     assetFallback: widget.assetFallback,
-    assetOnly: widget.assetOnly,
   );
 
   @override
@@ -391,13 +421,7 @@ class _ProgramDocumentPageState extends State<_ProgramDocumentPage> {
             return _missing(theme, doc);
           }
           if (widget.markdown) {
-            List<MdBlock> blocks = parseMarkdown(doc.text!);
-            if (widget.dropLeadingH1 && blocks.isNotEmpty) {
-              final MdBlock first = blocks.first;
-              if (first is MdHeading && first.level == 1) {
-                blocks = blocks.sublist(1);
-              }
-            }
+            final List<MdBlock> blocks = parseMarkdown(doc.text!);
             return SingleChildScrollView(
               key: const Key('about-document-text'),
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
@@ -466,40 +490,22 @@ class DevelopersPage extends StatelessWidget {
   const DevelopersPage({super.key});
 
   @override
-  Widget build(BuildContext context) => const _ProgramDocumentPage(
-    title: '开发人员',
-    fileName: 'docs/Post Script/开发人员名单.md',
-    missingHint: '名单应该打在这个位置：',
-    markdown: true,
-    assetOnly: true,
-    dropLeadingH1: true,
-  );
+  Widget build(BuildContext context) =>
+      _StaticDocumentPage(title: '开发人员', markdown: kDevelopersText);
 }
 
 class ThanksPage extends StatelessWidget {
   const ThanksPage({super.key});
 
   @override
-  Widget build(BuildContext context) => const _ProgramDocumentPage(
-    title: '致谢',
-    fileName: 'docs/Post Script/致谢名单.md',
-    missingHint: '致谢名单应该打在这个位置：',
-    markdown: true,
-    assetOnly: true,
-    dropLeadingH1: true,
-  );
+  Widget build(BuildContext context) =>
+      _StaticDocumentPage(title: '致谢', markdown: kThanksText);
 }
 
 class PostscriptPage extends StatelessWidget {
   const PostscriptPage({super.key});
 
   @override
-  Widget build(BuildContext context) => const _ProgramDocumentPage(
-    title: '开发者后记',
-    fileName: 'docs/Post Script/开发者后记.md',
-    missingHint: '后记应该打在这个位置：',
-    markdown: true,
-    assetOnly: true,
-    dropLeadingH1: true,
-  );
+  Widget build(BuildContext context) =>
+      _StaticDocumentPage(title: '开发者后记', markdown: kPostscriptText);
 }

@@ -23,12 +23,12 @@ library;
 
 /// 版本号的**机器形态**（与 `pubspec.yaml` 的 `version:` 前半段逐字一致）
 abstract final class AppVersion {
-  /// `0.9.1` —— 与 `pubspec.yaml` 的 `version:` 相同
-  static const String value = '0.9.1';
+  /// `1.0.0` —— 与 `pubspec.yaml` 的 `version:` 相同
+  static const String value = '1.0.0';
 
-  /// `0.9.1+18` 里的构建号（= **第几个可部署版本**）
-  static const int build = 18;
+  /// `1.0.0+19` 里的构建号（= **第几个可部署版本**）
+  static const int build = 19;
 
   /// 给用户看的完整形态（帮助页 / 关于页用这个）
-  static const String display = 'v$value（第十八个可部署版本）';
+  static const String display = 'v$value（第十九个可部署版本）';
 }
